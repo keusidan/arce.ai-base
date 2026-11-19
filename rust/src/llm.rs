@@ -310,11 +310,18 @@ impl CallAssembler {
         let f = piece.get("function");
         let name = f.and_then(|f| f.get("name")).and_then(Value::as_str).unwrap_or("");
         let args = f.and_then(|f| f.get("arguments")).and_then(Value::as_str).unwrap_or("");
-        let extra = piece.get("extra_content").cloned();
+        let extra = piece.get("extra_content").filter(|v| !v.is_null()).cloned();
         let pos = self.calls.iter().rposition(|c| c.index == index);
         let starts_new = match pos {
             None => true,
-            Some(p) => !id.is_empty() && !self.calls[p].id.is_empty() && self.calls[p].id != id,
+            Some(p) => {
+                let cur = &self.calls[p];
+                if !id.is_empty() {
+                    (!cur.id.is_empty() && cur.id != id) || (cur.id.is_empty() && (!cur.name.is_empty() || !cur.args.is_empty()))
+                } else {
+                    cur.id.is_empty() && !name.is_empty() && (!cur.name.is_empty() || !cur.args.is_empty())
+                }
+            }
         };
         let mut started = None;
         let at = if starts_new {
@@ -644,6 +651,25 @@ mod tests {
         assert_eq!(calls[0].arguments, "{\"path\":\"x\"}");
         assert_eq!(calls[0].id, "a");
         assert_eq!(calls[1].name, "glob");
+    }
+
+    #[test]
+    fn assembler_splits_on_new_id_after_empty_id_and_ignores_null_extra() {
+        let mut a = CallAssembler::default();
+        a.push(&json!({"index":0,"function":{"name":"foo","arguments":"{\"a\":1}"}}));
+        a.push(&json!({"index":0,"id":"call_2","function":{"name":"bar","arguments":"{\"b\":2}"}}));
+        let calls = a.finish();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].name, "foo");
+        assert_eq!(calls[1].id, "call_2");
+        assert_eq!(calls[1].name, "bar");
+
+        let mut b = CallAssembler::default();
+        b.push(&json!({"index":0,"id":"c1","function":{"name":"foo"},"extra_content":{"google":{"thought_signature":"sig123"}}}));
+        b.push(&json!({"index":0,"function":{"arguments":"{}"},"extra_content":null}));
+        let calls_b = b.finish();
+        assert_eq!(calls_b.len(), 1);
+        assert_eq!(calls_b[0].extra, Some(json!({"google":{"thought_signature":"sig123"}})));
     }
 
     #[test]

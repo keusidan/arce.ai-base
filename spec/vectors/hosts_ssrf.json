@@ -40,9 +40,16 @@
     { "host": "::ffff:127.0.0.1", "expected": true },
     { "host": "::ffff:10.0.0.1", "expected": true },
     { "host": "::127.0.0.1", "expected": true },
+    { "host": "64:ff9b::127.0.0.1", "expected": true },
+    { "host": "64:ff9b::169.254.169.254", "expected": true },
+    { "host": "2002:7f00:0001::1", "expected": true },
+    { "host": "fec0::1", "expected": true },
+    { "host": "::ffff:0:127.0.0.1", "expected": true },
     { "host": "8.8.8.8", "expected": false },
     { "host": "1.1.1.1", "expected": false },
     { "host": "api.example.com", "expected": false },
+    { "host": "42.be", "expected": false },
+    { "host": "1234.de", "expected": false },
     { "host": "2001:4860:4860::8888", "expected": false }
   ],
   "problem_cases": [
@@ -63,13 +70,19 @@
     { "url": "https://a.b.example.com/v1", "allowed": ["*.example.com"], "allow_insecure": false, "expected_allowed": true },
     { "url": "https://example.com/v1", "allowed": ["*.example.com"], "allow_insecure": false, "expected_allowed": false },
     { "url": "https://badexample.com/v1", "allowed": ["*.example.com"], "allow_insecure": false, "expected_allowed": false },
+    { "url": "https://badexample.com/v1", "allowed": ["*example.com"], "allow_insecure": false, "expected_allowed": false },
     { "url": "https://8.8.8.8/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": true },
+    { "url": "https://42.be/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": true },
     { "url": "https://127.0.0.1/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false },
     { "url": "https://localhost/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false },
     { "url": "https://[::1]/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false },
     { "url": "https://0x7f000001/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false },
     { "url": "https://0177.0.0.1/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false },
     { "url": "https://metadata.internal/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false },
-    { "url": "https://nas.home.arpa/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false }
+    { "url": "https://nas.home.arpa/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false },
+    { "url": "https://[64:ff9b::127.0.0.1]/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false },
+    { "url": "https://[2002:7f00:0001::1]/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false },
+    { "url": "https://[fec0::1]/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false },
+    { "url": "https://[::ffff:0:127.0.0.1]/", "allowed": ["*"], "allow_insecure": false, "expected_allowed": false }
   ]
 }

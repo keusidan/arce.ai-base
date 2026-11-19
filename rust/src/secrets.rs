@@ -163,6 +163,9 @@ pub mod hosts {
     /// Whether `[host]` is one of `[allowed]`: the same name, `*.example.com` for names under it (not the
     /// name itself), or `*` for any. An entry may be written as a URL.
     pub fn allows(host: &str, allowed: &[String]) -> bool {
+        let Some(host) = normalize(host) else {
+            return false;
+        };
         for raw in allowed {
             let mut entry = raw.trim().to_lowercase();
             if entry.is_empty() {
@@ -177,11 +180,14 @@ pub mod hosts {
             if entry.is_empty() {
                 continue;
             }
-            if let Some(suffix) = entry.strip_prefix('*') {
-                if host.ends_with(suffix) && host.len() > suffix.len() {
-                    return true;
+            if let Some(domain) = entry.strip_prefix("*.") {
+                if let Some(dom) = normalize(domain) {
+                    let suffix = format!(".{dom}");
+                    if host.ends_with(&suffix) && host.len() > suffix.len() {
+                        return true;
+                    }
                 }
-            } else if normalize(&entry).as_deref() == Some(host) {
+            } else if normalize(&entry).as_deref() == Some(host.as_str()) {
                 return true;
             }
         }
@@ -190,18 +196,22 @@ pub mod hosts {
 
     /// Inside the device or the local network, or written so that it cannot be told.
     pub fn is_private(host: &str) -> bool {
-        let h = host.to_lowercase();
-        if h == "localhost" || h.ends_with(".localhost") {
+        let h = host.trim().to_lowercase();
+        let h = h.trim_end_matches('.');
+        if h.is_empty() || h == "localhost" || h.ends_with(".localhost") {
             return true;
         }
         if h.contains(':') {
-            return private_v6(&h);
+            return private_v6(h);
         }
-        let numeric_looking = h.chars().all(|c| c.is_ascii_hexdigit() || c == 'x' || c == '.')
-            && h.starts_with(|c: char| c.is_ascii_digit())
-            && !h.chars().all(|c| ('a'..='f').contains(&c));
+        let parts: Vec<&str> = h.split('.').collect();
+        let numeric_looking = !parts.is_empty()
+            && parts.iter().all(|p| {
+                !p.is_empty()
+                    && (p.chars().all(|c| c.is_ascii_digit())
+                        || p.strip_prefix("0x").is_some_and(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_hexdigit())))
+            });
         if numeric_looking {
-            let parts: Vec<&str> = h.split('.').collect();
             let plain = parts.len() == 4
                 && parts.iter().all(|p| {
                     !p.is_empty()
@@ -247,7 +257,25 @@ pub mod hosts {
         if b[..15].iter().all(|x| *x == 0) && b[15] == 1 {
             return true;
         }
-        if (b[0] & 0xfe) == 0xfc || (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) || b[0] == 0xff {
+        // ULA fc00::/7, link-local fe80::/10, site-local fec0::/10, multicast ff00::/8
+        if (b[0] & 0xfe) == 0xfc || (b[0] == 0xfe && (b[1] & 0x80) == 0x80) || b[0] == 0xff {
+            return true;
+        }
+        // NAT64 64:ff9b::/96 and local-use NAT64 64:ff9b:1::/48
+        if b[0] == 0x00
+            && b[1] == 0x64
+            && b[2] == 0xff
+            && b[3] == 0x9b
+            && (b[4..12].iter().all(|x| *x == 0) || (b[4] == 0x00 && b[5] == 0x01))
+        {
+            return true;
+        }
+        // 6to4 2002::/16
+        if b[0] == 0x20 && b[1] == 0x02 {
+            return true;
+        }
+        // IPv4-translated ::ffff:0:0:0/96
+        if b[..8].iter().all(|x| *x == 0) && b[8] == 0xff && b[9] == 0xff && b[10] == 0 && b[11] == 0 {
             return true;
         }
         let mapped = b[..10].iter().all(|x| *x == 0) && b[10] == 0xff && b[11] == 0xff;
@@ -330,6 +358,7 @@ pub mod redaction {
             url.replace('=', ""),
             url,
             value.encode_utf16().map(|u| format!("\\u{u:04x}")).collect(),
+            value.encode_utf16().map(|u| format!("\\u{u:04X}")).collect(),
             bytes.iter().map(|b| format!("{b:02x}")).collect(),
             bytes.iter().map(|b| format!("{b:02X}")).collect(),
             value.chars().map(|c| format!("&#{};", c as u32)).collect(),
@@ -344,7 +373,7 @@ pub mod redaction {
             }
         }
         forms.retain(|f| f.chars().count() >= MIN_LENGTH);
-        forms.sort_by_key(|f| std::cmp::Reverse(f.len()));
+        forms.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         forms.dedup();
         forms
     }
@@ -358,26 +387,68 @@ pub mod redaction {
                 all.push((form, id.as_str()));
             }
         }
-        all.sort_by_key(|(f, _)| std::cmp::Reverse(f.len()));
-        let mut out = text.to_string();
+        all.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.1.cmp(b.1)));
+
+        let mut spans: Vec<(usize, usize, &str)> = Vec::new();
         for (form, id) in &all {
-            if out.contains(form.as_str()) {
-                out = out.replace(form.as_str(), &format!("[secret:{id}]"));
+            let mut search_from = 0;
+            while let Some(rel) = text[search_from..].find(form.as_str()) {
+                let start = search_from + rel;
+                let end = start + form.len();
+                spans.push((start, end, *id));
+                let step = text[start..].chars().next().map_or(1, char::len_utf8);
+                search_from = start + step;
             }
         }
+        spans.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)).then_with(|| a.2.cmp(b.2)));
+
+        let mut merged: Vec<(usize, usize, Vec<&str>)> = Vec::new();
+        for (s, e, id) in spans {
+            if let Some(last) = merged.last_mut()
+                && s < last.1
+            {
+                if e > last.1 {
+                    last.1 = e;
+                    if !last.2.contains(&id) {
+                        last.2.push(id);
+                    }
+                }
+                continue;
+            }
+            merged.push((s, e, vec![id]));
+        }
+
+        let mut out = String::with_capacity(text.len());
+        let mut cursor = 0usize;
+        let mut protected_end = 0usize;
+        for (start, end, ids) in merged {
+            out.push_str(&text[cursor..start]);
+            for id in ids {
+                out.push_str(&format!("[secret:{id}]"));
+            }
+            protected_end = out.len();
+            cursor = end;
+        }
+        out.push_str(&text[cursor..]);
+
         if !trim_tail {
             return out;
         }
+        let tail = &out[protected_end..];
         let mut cut = 0usize;
         for (form, _) in &all {
-            let most = (form.len() - 1).min(out.len());
-            let mut k = most;
-            while k >= MIN_LENGTH && k > cut {
-                if form.is_char_boundary(k) && out.ends_with(&form[..k]) {
-                    cut = k;
+            let char_offsets: Vec<usize> = form.char_indices().map(|(idx, _)| idx).collect();
+            if char_offsets.len() <= MIN_LENGTH {
+                continue;
+            }
+            for &byte_len in char_offsets[MIN_LENGTH..].iter().rev() {
+                if byte_len <= cut {
                     break;
                 }
-                k -= 1;
+                if byte_len <= tail.len() && tail.ends_with(&form[..byte_len]) {
+                    cut = byte_len;
+                    break;
+                }
             }
         }
         if cut == 0 { out } else { out[..out.len() - cut].to_string() }
@@ -504,5 +575,57 @@ mod tests {
     #[test]
     fn env_names_are_upper_snake() {
         assert_eq!(env_name("open-router.key"), "ARCE_SECRET_OPEN_ROUTER_KEY");
+    }
+
+    #[test]
+    fn hosts_block_extended_v6_and_allow_hex_tlds_and_dot_wildcards() {
+        let any = allowed(&["*"]);
+        for url in [
+            "https://[64:ff9b::127.0.0.1]/",
+            "https://[64:ff9b::169.254.169.254]/",
+            "https://[2002:7f00:0001::1]/",
+            "https://[fec0::1]/",
+            "https://[::ffff:0:127.0.0.1]/",
+        ] {
+            assert!(hosts::problem(url, &any, false).is_some(), "{url} should be refused");
+        }
+        assert!(hosts::problem("https://42.be/", &any, false).is_none());
+        assert!(hosts::problem("https://1234.de/", &any, false).is_none());
+        assert!(!hosts::is_private("42.be"));
+        assert!(!hosts::is_private("1234.de"));
+        assert!(hosts::is_private("0x7f.1"));
+        assert!(!hosts::allows("badexample.com", &allowed(&["*example.com"])));
+    }
+
+    #[test]
+    fn redaction_merges_overlaps_protects_markers_and_counts_chars() {
+        let mut m = BTreeMap::new();
+        m.insert("k1".to_string(), "12345".to_string());
+        m.insert("k2".to_string(), "56789".to_string());
+        assert_eq!(redaction::redact("tok=123456789", &m, false), "tok=[secret:k1][secret:k2]");
+
+        let mut col = BTreeMap::new();
+        col.insert("abcd".to_string(), "wxyz1234".to_string());
+        col.insert("k1".to_string(), "abcd".to_string());
+        assert_eq!(redaction::redact("val=wxyz1234", &col, false), "val=[secret:abcd]");
+
+        let mut sec = BTreeMap::new();
+        sec.insert("k1".to_string(), "secret".to_string());
+        sec.insert("k2".to_string(), "mysecretval".to_string());
+        assert_eq!(redaction::redact("mysecretval", &sec, false), "[secret:k2]");
+
+        let mut trim_m = BTreeMap::new();
+        trim_m.insert("k".to_string(), "wxyz".to_string());
+        trim_m.insert("m".to_string(), "ret:k]1234".to_string());
+        assert_eq!(redaction::redact("val=wxyz", &trim_m, true), "val=[secret:k]");
+
+        let mut astral = BTreeMap::new();
+        astral.insert("k".to_string(), "🔑abcdef".to_string());
+        assert_eq!(redaction::redact("val=🔑", &astral, true), "val=🔑");
+        assert_eq!(redaction::redact("val=🔑abc", &astral, true), "val=");
+
+        let mut upper_u16 = BTreeMap::new();
+        upper_u16.insert("emoji".to_string(), "🔑🔒🗝🛡".to_string());
+        assert_eq!(redaction::redact("u=\\uD83D\\uDD11\\uD83D\\uDD12\\uD83D\\uDDDD\\uD83D\\uDEE1", &upper_u16, false), "u=[secret:emoji]");
     }
 }

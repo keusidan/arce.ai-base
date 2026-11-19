@@ -135,6 +135,25 @@ fn settings_policy_parity() {
         } else if *code_key == "coding.result_chars" {
             assert_eq!(*code_label, "plan が読む結果の長さ");
         }
+        let kind = spec_item["kind"].as_str().unwrap();
+        if let Some(min_v) = spec_item.get("min") {
+            assert!(settings_spec::with_json(&s, code_key, min_v.clone()).is_ok(), "{code_key} should accept min {min_v}");
+            let below = if kind == "decimal" {
+                serde_json::json!(min_v.as_f64().unwrap() - 0.1)
+            } else {
+                serde_json::json!(min_v.as_i64().unwrap() - 1)
+            };
+            assert!(settings_spec::with_json(&s, code_key, below.clone()).is_err(), "{code_key} should reject below min {below}");
+        }
+        if let Some(max_v) = spec_item.get("max") {
+            assert!(settings_spec::with_json(&s, code_key, max_v.clone()).is_ok(), "{code_key} should accept max {max_v}");
+            let above = if kind == "decimal" {
+                serde_json::json!(max_v.as_f64().unwrap() + 0.1)
+            } else {
+                serde_json::json!(max_v.as_i64().unwrap() + 1)
+            };
+            assert!(settings_spec::with_json(&s, code_key, above.clone()).is_err(), "{code_key} should reject above max {above}");
+        }
     }
 
     for cat in v["blocked"]["cli_categories"].as_array().unwrap() {
@@ -491,6 +510,9 @@ fn safe_url_vectors_parity() {
         if let Some(u) = res {
             let parsed = url::Url::parse(&u).unwrap();
             assert_eq!(parsed.host_str(), expected_host);
+            if let Some(expected_url) = c.get("expected_url").and_then(Value::as_str) {
+                assert_eq!(u, expected_url, "safe_web_url({input_storage:?})");
+            }
         }
     }
 

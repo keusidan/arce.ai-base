@@ -122,6 +122,70 @@
       "trim_tail": false,
       "expected": "value: abcdef",
       "forbidden_substrings": []
+    },
+    {
+      "name": "overlapping_partial_merge",
+      "secrets": {
+        "k1": "12345",
+        "k2": "56789"
+      },
+      "input": "tok=123456789",
+      "trim_tail": false,
+      "expected": "tok=[secret:k1][secret:k2]",
+      "forbidden_substrings": ["12345", "56789", "6789"]
+    },
+    {
+      "name": "id_collision_no_rescan",
+      "secrets": {
+        "abcd": "wxyz1234",
+        "k1": "abcd"
+      },
+      "input": "val=wxyz1234",
+      "trim_tail": false,
+      "expected": "val=[secret:abcd]",
+      "forbidden_substrings": ["wxyz1234", "[secret:[secret:"]
+    },
+    {
+      "name": "marker_word_secret_no_rescan",
+      "secrets": {
+        "k1": "secret",
+        "k2": "mysecretval"
+      },
+      "input": "mysecretval",
+      "trim_tail": false,
+      "expected": "[secret:k2]",
+      "forbidden_substrings": ["mysecretval", "[[secret:"]
+    },
+    {
+      "name": "trim_tail_protects_emitted_marker",
+      "secrets": {
+        "k": "wxyz",
+        "m": "ret:k]1234"
+      },
+      "input": "val=wxyz",
+      "trim_tail": true,
+      "expected": "val=[secret:k]",
+      "forbidden_substrings": ["wxyz"]
+    },
+    {
+      "name": "trim_tail_astral_char_count_lt_4",
+      "secrets": {
+        "k": "🔑abcdef"
+      },
+      "input": "val=🔑",
+      "trim_tail": true,
+      "expected": "val=🔑",
+      "forbidden_substrings": []
+    },
+    {
+      "name": "utf16_uppercase_astral",
+      "secrets": {
+        "emoji": "🔑🔒🗝🛡"
+      },
+      "input": "u=\\uD83D\\uDD11\\uD83D\\uDD12\\uD83D\\uDDDD\\uD83D\\uDEE1",
+      "trim_tail": false,
+      "expected": "u=[secret:emoji]",
+      "forbidden_substrings": ["\\uD83D\\uDD11"]
     }
   ]
 }

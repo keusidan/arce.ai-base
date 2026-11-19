@@ -138,6 +138,12 @@ pub fn request(group: &str, before: &str, max_chars: usize) -> String {
 
 /// `[history]` with everything before `[cut]` replaced by `[summary]`, written into the first kept message.
 pub fn replace(history: &[Message], cut: usize, summary: &str) -> Vec<Message> {
+    if history.is_empty() {
+        return vec![];
+    }
+    if cut >= history.len() {
+        return vec![Message::user(format!("{SUMMARY_HEADER}\n{}", summary.trim()))];
+    }
     let text = history[cut].text();
     let mut out = vec![Message::user(format!("{SUMMARY_HEADER}\n{}\n\n{CURRENT_MESSAGE_HEADER}\n{text}", summary.trim()))];
     out.extend_from_slice(&history[cut + 1..]);
@@ -146,7 +152,7 @@ pub fn replace(history: &[Message], cut: usize, summary: &str) -> Vec<Message> {
 
 /// A model's answer as the summary: thinking and blanks removed; None when nothing is left.
 pub fn clean(answer: &str) -> Option<String> {
-    static THINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<think>.*?</think>").unwrap());
+    static THINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<think>.*?(?:</think>|$)").unwrap());
     let t = THINK.replace_all(answer, "").trim().to_string();
     (!t.is_empty()).then_some(t)
 }
@@ -211,6 +217,18 @@ mod tests {
     fn clean_drops_thinking() {
         assert_eq!(clean("<think>x</think>\n sum "), Some("sum".into()));
         assert_eq!(clean("<think>x</think>"), None);
+        assert_eq!(clean("<think>unclosed reasoning"), None);
+        assert_eq!(clean("sum\n<think>unclosed"), Some("sum".into()));
+    }
+
+    #[test]
+    fn replace_handles_empty_and_oob_cut_without_panic() {
+        assert!(replace(&[], 0, "sum").is_empty());
+        let h = vec![Message::user("one"), Message::Assistant { content: "a".into(), reasoning: None, tool_calls: vec![] }];
+        let r = replace(&h, 2, "  sum  ");
+        assert_eq!(r.len(), 1);
+        assert!(r[0].text().starts_with(SUMMARY_HEADER));
+        assert!(r[0].text().ends_with("sum"));
     }
 
     #[test]

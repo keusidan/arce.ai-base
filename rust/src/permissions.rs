@@ -98,7 +98,8 @@ pub fn split_shell(command: &str) -> Option<Vec<String>> {
                 cur.push(c);
             }
             '`' => return None,
-            '$' if chars.peek() == Some(&'(') => return None,
+            '$' if matches!(chars.peek(), Some('(' | '\'')) => return None,
+            '\r' if !double => return None,
             '>' | '<' if !double => return None,
             '&' | '|' | ';' | '\n' if !double => {
                 if matches!(chars.peek(), Some('&') | Some('|')) {
@@ -119,17 +120,26 @@ pub fn split_shell(command: &str) -> Option<Vec<String>> {
 
 /// `a/./b/../c` -> `a/c` without touching the disk.
 pub fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
+    let mut parts: Vec<Component<'_>> = Vec::new();
     for c in path.components() {
         match c {
             Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push("..");
+            Component::ParentDir => match parts.last() {
+                Some(Component::Normal(_)) => {
+                    parts.pop();
                 }
-            }
-            other => out.push(other.as_os_str()),
+                Some(Component::RootDir) => {}
+                Some(Component::ParentDir) | Some(Component::Prefix(_)) | None => {
+                    parts.push(Component::ParentDir);
+                }
+                Some(Component::CurDir) => unreachable!(),
+            },
+            other => parts.push(other),
         }
+    }
+    let mut out = PathBuf::new();
+    for p in parts {
+        out.push(p.as_os_str());
     }
     out
 }
@@ -137,7 +147,17 @@ pub fn normalize(path: &Path) -> PathBuf {
 /// `[path]` as an absolute path (from `[cwd]`; `~` uses `[home]`), with symbolic links of the part
 /// that exists resolved, so a link inside the workspace cannot point a write outside it.
 pub fn resolve(cwd: &Path, home: Option<&Path>, path: &str) -> PathBuf {
-    let p = if let Some(rest) = path.strip_prefix("~/") { home.unwrap_or_else(|| Path::new("")).join(rest) } else { PathBuf::from(path) };
+    let is_tilde = path == "~" || path.starts_with("~/") || path.starts_with("~\\");
+    if is_tilde && home.is_none() {
+        return normalize(&PathBuf::from(path));
+    }
+    let p = if path == "~" {
+        home.unwrap().to_path_buf()
+    } else if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+        home.unwrap().join(rest)
+    } else {
+        PathBuf::from(path)
+    };
     let abs = normalize(&if p.is_absolute() { p } else { cwd.join(p) });
     // canonicalize the deepest part that exists
     let mut existing = abs.clone();
@@ -218,9 +238,21 @@ impl PermissionState {
         // a command that is more than plain commands one after another is matched whole by deny and ask
         // rules, and never allowed by a rule
         let (parts, plain) = if kind == ToolKind::Command {
-            match subjects.first().and_then(|c| split_shell(c)) {
-                Some(p) if subjects.len() == 1 => (p, true),
-                _ => (subjects.to_vec(), subjects.len() > 1),
+            if subjects.is_empty() {
+                (vec![], false)
+            } else {
+                let mut all_parts = vec![];
+                let mut all_plain = true;
+                for s in subjects {
+                    match split_shell(s) {
+                        Some(p) => all_parts.extend(p),
+                        None => {
+                            all_plain = false;
+                            all_parts.push(s.clone());
+                        }
+                    }
+                }
+                (all_parts, all_plain)
             }
         } else {
             (subjects.to_vec(), true)
@@ -324,10 +356,51 @@ mod tests {
     fn shell_lines_split_and_tricks_are_refused() {
         assert_eq!(split_shell("git status && cargo test | tail -5").unwrap(), vec!["git status", "cargo test", "tail -5"]);
         assert_eq!(split_shell("echo 'a && b'").unwrap(), vec!["echo 'a && b'"]);
+        assert_eq!(split_shell("echo '$foo'").unwrap(), vec!["echo '$foo'"]);
         assert!(split_shell("echo $(rm -rf /)").is_none());
         assert!(split_shell("echo `id`").is_none());
         assert!(split_shell("cat x > /etc/passwd").is_none());
         assert!(split_shell("echo 'open").is_none());
+        assert!(split_shell("git status $'\\'' && rm -rf / # '").is_none());
+        assert!(split_shell("git status\rrm -rf /").is_none());
+    }
+
+    #[test]
+    fn ansi_c_carriage_return_and_multi_subject_cannot_bypass_rules() {
+        let s = state(PermissionMode::Ask, &["run_command(git status*)", "run_command(extra)"], &["run_command(rm *)"]);
+        assert!(matches!(
+            s.decide("run_command", ToolKind::Command, &cmd("git status $'\\'' && rm -rf / # '"), false, false),
+            Decision::Ask(_)
+        ));
+        assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("git status\rrm -rf /"), false, false), Decision::Ask(_)));
+        let multi = vec!["git status && rm -rf /".to_string(), "extra".to_string()];
+        assert!(matches!(s.decide("run_command", ToolKind::Command, &multi, false, false), Decision::Deny(_)));
+        let multi_ask = vec!["git status && id".to_string(), "extra".to_string()];
+        assert!(matches!(s.decide("run_command", ToolKind::Command, &multi_ask, false, false), Decision::Ask(_)));
+    }
+
+    #[test]
+    fn normalize_preserves_leading_parent_dirs() {
+        assert_eq!(
+            normalize(&PathBuf::from("..").join("..").join("etc").join("passwd")),
+            PathBuf::from("..").join("..").join("etc").join("passwd")
+        );
+        assert_eq!(normalize(&PathBuf::from("a").join("..").join("..").join("b")), PathBuf::from("..").join("b"));
+    }
+
+    #[test]
+    fn resolve_handles_bare_tilde_and_missing_home() {
+        let work = PathBuf::from("work");
+        let s = state(PermissionMode::Ask, &[], &[]);
+        let r1 = resolve(&work, None, "~/secret.txt");
+        assert_eq!(r1, PathBuf::from("~").join("secret.txt"));
+        assert!(!s.inside_roots(&r1));
+        let r2 = resolve(&work, None, "~");
+        assert_eq!(r2, PathBuf::from("~"));
+        assert!(!s.inside_roots(&r2));
+        let r3 = resolve(&work, None, "~\\secret.txt");
+        assert!(!r3.starts_with(&work));
+        assert!(!s.inside_roots(&r3));
     }
 
     #[test]
@@ -387,6 +460,9 @@ mod tests {
         assert_eq!(r, PathBuf::from("/nonexistent/work/b/c.txt"));
         let h = resolve(Path::new("/nonexistent/work"), Some(Path::new("/nonexistent/home")), "~/sub/f.txt");
         assert_eq!(h, PathBuf::from("/nonexistent/home/sub/f.txt"));
+        let bare = resolve(Path::new("/nonexistent/work"), Some(Path::new("/nonexistent/home")), "~");
+        assert_eq!(bare, PathBuf::from("/nonexistent/home"));
+        assert_eq!(normalize(Path::new("/a/b/../../../c")), PathBuf::from("/c"));
     }
 
     #[test]

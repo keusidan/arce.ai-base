@@ -69,13 +69,9 @@ pub fn parse(a: &Map<String, Value>, max_tasks: usize) -> Result<DelegateArgs, S
         if tasks.iter().any(|x: &Task| x.id == id) {
             return Err(format!("タスクの id {id} が重なっています"));
         }
-        tasks.push(Task {
-            title: t.get("title").and_then(Value::as_str).unwrap_or(&id).trim().to_string(),
-            id,
-            instructions,
-            depends_on: strings(t.get("depends_on")),
-            files: strings(t.get("files")),
-        });
+        let raw_title = t.get("title").and_then(Value::as_str).unwrap_or("").trim();
+        let title = if raw_title.is_empty() { id.clone() } else { raw_title.to_string() };
+        tasks.push(Task { title, id, instructions, depends_on: strings(t.get("depends_on")), files: strings(t.get("files")) });
     }
     if revise.is_some() {
         return Ok(DelegateArgs { plan, summary, tasks: vec![], revise });
@@ -95,6 +91,10 @@ pub fn parse(a: &Map<String, Value>, max_tasks: usize) -> Result<DelegateArgs, S
             if !ids.iter().any(|t| t == id) {
                 return Err(format!("図の節点 {id} に対応するタスクがありません（図とタスクで同じ id を使います）"));
             }
+        }
+        let loops = PlanGraph::self_loops(&plan);
+        if !loops.is_empty() {
+            return Err(format!("タスクの依存が輪になっています（{}）。順番が決まるように書き直してください", loops.join(" → ")));
         }
         for t in tasks.iter_mut() {
             for d in graph.waits_for(&t.id) {
@@ -533,6 +533,10 @@ mod tests {
         assert!(parse(&empty, 8).is_err());
         let revise = args(json!({"revise":{"id":"d2","feedback":"fix"}}));
         assert_eq!(parse(&revise, 8).unwrap().revise, Some(("d2".into(), "fix".into())));
+        let self_loop = args(json!({"plan":"flowchart TD\na --> a","tasks":[{"id":"a","instructions":"x"}]}));
+        assert!(parse(&self_loop, 8).unwrap_err().contains("輪"));
+        let empty_title = args(json!({"tasks":[{"id":"a","title":"   ","instructions":"x"}]}));
+        assert_eq!(parse(&empty_title, 8).unwrap().tasks[0].title, "a");
     }
 
     #[test]

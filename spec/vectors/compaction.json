@@ -82,11 +82,24 @@
       "summary": "  sum  ",
       "expected_len": 2,
       "expected_first_ends_with": "two"
+    },
+    {
+      "name": "cut_oob_does_not_panic",
+      "history": [
+        { "role": "user", "content": "one" },
+        { "role": "assistant", "content": "a" }
+      ],
+      "cut": 2,
+      "summary": "  sum  ",
+      "expected_len": 1,
+      "expected_first_ends_with": "sum"
     }
   ],
   "clean_cases": [
     { "input": "<think>x\ny</think>\n sum ", "expected": "sum" },
     { "input": "<think>x</think>", "expected": null },
+    { "input": "<think>unclosed reasoning", "expected": null },
+    { "input": "sum\n<think>unclosed", "expected": "sum" },
     { "input": "   ", "expected": null }
   ]
 }

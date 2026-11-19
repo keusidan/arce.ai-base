@@ -466,7 +466,8 @@ pub fn sends_secrets_in_the_clear(url: &str) -> bool {
         return false;
     }
     let Some(host) = u.host_str() else { return false };
-    let h = host.trim_start_matches('[').trim_end_matches(']').to_lowercase();
+    let raw = host.trim_start_matches('[').trim_end_matches(']');
+    let Some(h) = crate::secrets::hosts::normalize(raw) else { return false };
     if h == "localhost" || h.ends_with(".local") || h.ends_with(".lan") || h.ends_with(".home.arpa") {
         return false;
     }
@@ -538,8 +539,12 @@ mod tests {
     fn clear_text_warning_skips_the_house() {
         assert!(sends_secrets_in_the_clear("http://api.example.com/v1"));
         assert!(sends_secrets_in_the_clear("http://fc.example.com/v1"));
+        assert!(sends_secrets_in_the_clear("http://42.be/v1"));
         assert!(!sends_secrets_in_the_clear("http://127.0.0.1:8080/v1"));
-        assert!(!sends_secrets_in_the_clear("http://nas.local/v1"));
+        assert!(!sends_secrets_in_the_clear("http://localhost./v1"));
+        assert!(!sends_secrets_in_the_clear("http://nas.local./v1"));
+        assert!(!sends_secrets_in_the_clear("http://nas.home.arpa./v1"));
+        assert!(!sends_secrets_in_the_clear("http://[64:ff9b::127.0.0.1]/v1"));
         assert!(!sends_secrets_in_the_clear("https://api.example.com/v1"));
     }
 }

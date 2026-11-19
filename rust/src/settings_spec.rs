@@ -466,7 +466,32 @@ pub fn with_json(settings: &Settings, key: &str, value: Value) -> Result<Setting
         }
         slot = map.get_mut(*part).unwrap();
     }
-    serde_json::from_value(root).map_err(|e| format!("{key} の値の形が合いません: {e}"))
+    let parsed: Settings = serde_json::from_value(root).map_err(|e| format!("{key} の値の形が合いません: {e}"))?;
+    validate_setting(key, &parsed)?;
+    Ok(parsed)
+}
+
+fn validate_setting(key: &str, s: &Settings) -> Result<(), String> {
+    let ok = match key {
+        "effort" => (0.0..=1.0).contains(&s.effort),
+        "limits.command_timeout_secs" => s.limits.command_timeout_secs >= 1,
+        "limits.default_max_tokens" => s.limits.default_max_tokens >= 1,
+        "online.temperature" => s.online.temperature.is_none_or(|v| (0.0..=2.0).contains(&v)),
+        "online.top_p" => s.online.top_p.is_none_or(|v| (0.0..=1.0).contains(&v)),
+        "compaction.at_percent" => (30..=95).contains(&s.compaction.at_percent),
+        "compaction.keep_turns" => (1..=30).contains(&s.compaction.keep_turns),
+        "compaction.summary_chars" => (300..=20_000).contains(&s.compaction.summary_chars),
+        "compaction.tool_result_chars" => (200..=50_000).contains(&s.compaction.tool_result_chars),
+        "token_precheck.overhead_percent" => (1..=100).contains(&s.token_precheck.overhead_percent),
+        "coding.max_tasks" => (1..=16).contains(&s.coding.max_tasks),
+        "coding.parallel" => (1..=8).contains(&s.coding.parallel),
+        "coding.review_rounds" => (0..=3).contains(&s.coding.review_rounds),
+        "coding.result_chars" => (500..=1_000_000).contains(&s.coding.result_chars),
+        "search.max_results" => (1..=20).contains(&s.search.max_results),
+        "title_max_chars" => s.title_max_chars >= 1,
+        _ => true,
+    };
+    if ok { Ok(()) } else { Err(format!("{key} の値が範囲外です")) }
 }
 
 pub fn get_value(settings: &Settings, key: &str) -> Option<Value> {
@@ -556,6 +581,47 @@ mod tests {
         assert_eq!(s3.tone, "やさしく");
         let s4 = with_value(&s, "mode", "plan").unwrap();
         assert_eq!(s4.mode, PermissionMode::Plan);
+    }
+
+    #[test]
+    fn with_value_enforces_policy_bounds() {
+        let s = Settings::default();
+        for (key, bad) in [
+            ("effort", "-0.1"),
+            ("effort", "1.1"),
+            ("limits.command_timeout_secs", "0"),
+            ("limits.default_max_tokens", "0"),
+            ("online.temperature", "-0.1"),
+            ("online.temperature", "2.1"),
+            ("online.top_p", "-0.1"),
+            ("online.top_p", "1.1"),
+            ("compaction.at_percent", "29"),
+            ("compaction.at_percent", "96"),
+            ("compaction.keep_turns", "0"),
+            ("compaction.keep_turns", "31"),
+            ("compaction.summary_chars", "299"),
+            ("compaction.summary_chars", "20001"),
+            ("compaction.tool_result_chars", "199"),
+            ("compaction.tool_result_chars", "50001"),
+            ("token_precheck.overhead_percent", "0"),
+            ("token_precheck.overhead_percent", "101"),
+            ("coding.max_tasks", "0"),
+            ("coding.max_tasks", "17"),
+            ("coding.parallel", "0"),
+            ("coding.parallel", "9"),
+            ("coding.review_rounds", "4"),
+            ("coding.result_chars", "499"),
+            ("coding.result_chars", "1000001"),
+            ("search.max_results", "0"),
+            ("search.max_results", "21"),
+            ("title_max_chars", "0"),
+        ] {
+            assert!(with_value(&s, key, bad).is_err(), "{key}={bad} should fail");
+        }
+        assert!(with_value(&s, "effort", "0").is_ok());
+        assert!(with_value(&s, "effort", "1").is_ok());
+        assert!(with_value(&s, "online.temperature", "null").is_ok());
+        assert!(with_value(&s, "online.top_p", "null").is_ok());
     }
 
     #[test]
