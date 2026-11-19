@@ -169,6 +169,20 @@
       "expected_edges": [
         ["a", "b"]
       ]
+    },
+    {
+      "name": "round_trip_with_newlines",
+      "tasks": [
+        { "id": "a", "title": "Line 1\nLine 2", "depends_on": [] },
+        { "id": "b", "title": "Line 3\r\nLine 4", "depends_on": ["a"] }
+      ],
+      "expected_labels": {
+        "a": "Line 1 Line 2",
+        "b": "Line 3 Line 4"
+      },
+      "expected_edges": [
+        ["a", "b"]
+      ]
     }
   ]
 }

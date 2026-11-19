@@ -467,31 +467,36 @@ pub fn with_json(settings: &Settings, key: &str, value: Value) -> Result<Setting
         slot = map.get_mut(*part).unwrap();
     }
     let parsed: Settings = serde_json::from_value(root).map_err(|e| format!("{key} の値の形が合いません: {e}"))?;
-    validate_setting(key, &parsed)?;
+    validate_setting(&parsed)?;
     Ok(parsed)
 }
 
-fn validate_setting(key: &str, s: &Settings) -> Result<(), String> {
-    let ok = match key {
-        "effort" => (0.0..=1.0).contains(&s.effort),
-        "limits.command_timeout_secs" => s.limits.command_timeout_secs >= 1,
-        "limits.default_max_tokens" => s.limits.default_max_tokens >= 1,
-        "online.temperature" => s.online.temperature.is_none_or(|v| (0.0..=2.0).contains(&v)),
-        "online.top_p" => s.online.top_p.is_none_or(|v| (0.0..=1.0).contains(&v)),
-        "compaction.at_percent" => (30..=95).contains(&s.compaction.at_percent),
-        "compaction.keep_turns" => (1..=30).contains(&s.compaction.keep_turns),
-        "compaction.summary_chars" => (300..=20_000).contains(&s.compaction.summary_chars),
-        "compaction.tool_result_chars" => (200..=50_000).contains(&s.compaction.tool_result_chars),
-        "token_precheck.overhead_percent" => (1..=100).contains(&s.token_precheck.overhead_percent),
-        "coding.max_tasks" => (1..=16).contains(&s.coding.max_tasks),
-        "coding.parallel" => (1..=8).contains(&s.coding.parallel),
-        "coding.review_rounds" => (0..=3).contains(&s.coding.review_rounds),
-        "coding.result_chars" => (500..=1_000_000).contains(&s.coding.result_chars),
-        "search.max_results" => (1..=20).contains(&s.search.max_results),
-        "title_max_chars" => s.title_max_chars >= 1,
-        _ => true,
-    };
-    if ok { Ok(()) } else { Err(format!("{key} の値が範囲外です")) }
+fn validate_setting(s: &Settings) -> Result<(), String> {
+    let checks: [(&str, bool); 17] = [
+        ("effort", (0.0..=1.0).contains(&s.effort)),
+        ("limits.command_timeout_secs", s.limits.command_timeout_secs >= 1),
+        ("limits.default_max_tokens", s.limits.default_max_tokens >= 1),
+        ("online.temperature", s.online.temperature.is_none_or(|v| (0.0..=2.0).contains(&v))),
+        ("online.top_p", s.online.top_p.is_none_or(|v| (0.0..=1.0).contains(&v))),
+        ("compaction.at_percent", (30..=95).contains(&s.compaction.at_percent)),
+        ("compaction.keep_turns", (1..=30).contains(&s.compaction.keep_turns)),
+        ("compaction.summary_chars", (300..=20_000).contains(&s.compaction.summary_chars)),
+        ("compaction.tool_result_chars", (200..=50_000).contains(&s.compaction.tool_result_chars)),
+        ("token_precheck.overhead_percent", (1..=100).contains(&s.token_precheck.overhead_percent)),
+        ("coding.max_tasks", (1..=16).contains(&s.coding.max_tasks)),
+        ("coding.parallel", (1..=8).contains(&s.coding.parallel)),
+        ("coding.review_rounds", (0..=3).contains(&s.coding.review_rounds)),
+        ("coding.developer_temperature", s.coding.developer_temperature.is_finite()),
+        ("coding.result_chars", (500..=1_000_000).contains(&s.coding.result_chars)),
+        ("search.max_results", (1..=20).contains(&s.search.max_results)),
+        ("title_max_chars", s.title_max_chars >= 1),
+    ];
+    for (name, ok) in checks {
+        if !ok {
+            return Err(format!("{name} の値が範囲外です"));
+        }
+    }
+    Ok(())
 }
 
 pub fn get_value(settings: &Settings, key: &str) -> Option<Value> {
@@ -622,6 +627,40 @@ mod tests {
         assert!(with_value(&s, "effort", "1").is_ok());
         assert!(with_value(&s, "online.temperature", "null").is_ok());
         assert!(with_value(&s, "online.top_p", "null").is_ok());
+    }
+
+    #[test]
+    fn with_json_validates_parent_objects() {
+        let s = Settings::default();
+        for (parent, bad) in [
+            ("coding", json!({"max_tasks": 0})),
+            ("coding", json!({"parallel": 9})),
+            ("coding", json!({"review_rounds": 4})),
+            ("coding", json!({"result_chars": 100})),
+            ("limits", json!({"command_timeout_secs": 0})),
+            ("limits", json!({"default_max_tokens": 0})),
+            ("compaction", json!({"at_percent": 10})),
+            ("compaction", json!({"keep_turns": 0})),
+            ("compaction", json!({"summary_chars": 50})),
+            ("compaction", json!({"tool_result_chars": 50})),
+            ("online", json!({"temperature": 2.5})),
+            ("online", json!({"top_p": -0.1})),
+            ("token_precheck", json!({"overhead_percent": 101})),
+            ("search", json!({"max_results": 0})),
+            ("ui", json!({"show_thinking": "bogus"})),
+        ] {
+            assert!(with_json(&s, parent, bad.clone()).is_err(), "{parent}={bad} should fail");
+        }
+
+        assert!(with_json(&s, "coding", json!({"max_tasks": 4, "parallel": 2, "review_rounds": 1, "result_chars": 2000})).is_ok());
+        assert!(with_json(&s, "limits", json!({"command_timeout_secs": 60, "default_max_tokens": 4096})).is_ok());
+        assert!(
+            with_json(&s, "compaction", json!({"at_percent": 75, "keep_turns": 4, "summary_chars": 3000, "tool_result_chars": 1500}))
+                .is_ok()
+        );
+        assert!(with_json(&s, "online", json!({"temperature": 0.7, "top_p": 0.9})).is_ok());
+        assert!(with_json(&s, "token_precheck", json!({"overhead_percent": 50})).is_ok());
+        assert!(with_json(&s, "search", json!({"max_results": 10})).is_ok());
     }
 
     #[test]

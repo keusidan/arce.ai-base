@@ -217,7 +217,8 @@ impl PlanGraph {
     pub fn from_tasks(tasks: &[(String, String, Vec<String>)]) -> String {
         let mut b = String::from("flowchart TD\n");
         for (id, title, _) in tasks {
-            b.push_str(&format!("    {id}[\"{}\"]\n", title.replace('"', "'")));
+            let safe = title.replace('"', "'").replace("\r\n", " ").replace(['\r', '\n'], " ");
+            b.push_str(&format!("    {id}[\"{safe}\"]\n"));
         }
         for (id, _, deps) in tasks {
             for d in deps {
@@ -420,6 +421,15 @@ mod tests {
         assert_eq!(rt.label("a"), "Step 1; init");
         assert_eq!(rt.label("b"), "Step 2");
         assert_eq!(rt.edges, vec![("a".into(), "b".into())]);
+
+        let nl = PlanGraph::from_tasks(&[
+            ("a".into(), "Line 1\nLine 2".into(), vec![]),
+            ("b".into(), "Line 3\r\nLine 4".into(), vec!["a".into()]),
+        ]);
+        let rt_nl = PlanGraph::parse(&nl).unwrap();
+        assert_eq!(rt_nl.label("a"), "Line 1 Line 2");
+        assert_eq!(rt_nl.label("b"), "Line 3 Line 4");
+        assert_eq!(rt_nl.edges, vec![("a".into(), "b".into())]);
     }
 
     #[test]

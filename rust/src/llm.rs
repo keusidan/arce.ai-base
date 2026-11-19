@@ -316,10 +316,14 @@ impl CallAssembler {
             None => true,
             Some(p) => {
                 let cur = &self.calls[p];
+                let cur_complete = || serde_json::from_str::<Value>(&cur.args).is_ok();
                 if !id.is_empty() {
-                    (!cur.id.is_empty() && cur.id != id) || (cur.id.is_empty() && (!cur.name.is_empty() || !cur.args.is_empty()))
+                    (!cur.id.is_empty() && cur.id != id)
+                        || (cur.id.is_empty()
+                            && ((!name.is_empty() && !cur.name.is_empty() && cur.name != name)
+                                || (cur_complete() && (!name.is_empty() || !args.is_empty()))))
                 } else {
-                    cur.id.is_empty() && !name.is_empty() && (!cur.name.is_empty() || !cur.args.is_empty())
+                    !name.is_empty() && !cur.name.is_empty() && (cur.name != name || cur_complete())
                 }
             }
         };
@@ -670,6 +674,62 @@ mod tests {
         let calls_b = b.finish();
         assert_eq!(calls_b.len(), 1);
         assert_eq!(calls_b[0].extra, Some(json!({"google":{"thought_signature":"sig123"}})));
+    }
+
+    #[test]
+    fn assembler_handles_empty_id_new_name_delayed_id_and_repeated_name() {
+        // 1. Non-empty id followed by empty id carrying a new tool name starts a new call
+        let mut a = CallAssembler::default();
+        assert_eq!(a.push(&json!({"index":0,"id":"c1","function":{"name":"foo","arguments":"{\"a\":1}"}})), Some("foo".into()));
+        assert_eq!(a.push(&json!({"index":0,"function":{"name":"bar","arguments":"{\"b\":2}"}})), Some("bar".into()));
+        let calls_a = a.finish();
+        assert_eq!(calls_a.len(), 2);
+        assert_eq!(calls_a[0].id, "c1");
+        assert_eq!(calls_a[0].name, "foo");
+        assert_eq!(calls_a[0].arguments, "{\"a\":1}");
+        assert_eq!(calls_a[1].id, "call_1_0");
+        assert_eq!(calls_a[1].name, "bar");
+        assert_eq!(calls_a[1].arguments, "{\"b\":2}");
+
+        // 2. Delayed id (chunk 1 has name only, chunk 2 has id + args) attaches to same call
+        let mut b = CallAssembler::default();
+        assert_eq!(b.push(&json!({"index":0,"function":{"name":"foo"}})), Some("foo".into()));
+        assert_eq!(b.push(&json!({"index":0,"id":"c1","function":{"arguments":"{\"a\":1}"}})), None);
+        let calls_b = b.finish();
+        assert_eq!(calls_b.len(), 1);
+        assert_eq!(calls_b[0].id, "c1");
+        assert_eq!(calls_b[0].name, "foo");
+        assert_eq!(calls_b[0].arguments, "{\"a\":1}");
+
+        // 2b. Delayed id arriving mid-stream with partial args in chunk 1
+        let mut b2 = CallAssembler::default();
+        assert_eq!(b2.push(&json!({"index":0,"function":{"name":"foo","arguments":"{\"a\":"}})), Some("foo".into()));
+        assert_eq!(b2.push(&json!({"index":0,"id":"c1","function":{"arguments":"1}"}})), None);
+        let calls_b2 = b2.finish();
+        assert_eq!(calls_b2.len(), 1);
+        assert_eq!(calls_b2[0].id, "c1");
+        assert_eq!(calls_b2[0].name, "foo");
+        assert_eq!(calls_b2[0].arguments, "{\"a\":1}");
+
+        // 3. Repeated name with empty id accumulates incomplete args into the same call
+        let mut c = CallAssembler::default();
+        assert_eq!(c.push(&json!({"index":0,"function":{"name":"foo","arguments":"{\"a\":"}})), Some("foo".into()));
+        assert_eq!(c.push(&json!({"index":0,"function":{"name":"foo","arguments":"1}"}})), None);
+        let calls_c = c.finish();
+        assert_eq!(calls_c.len(), 1);
+        assert_eq!(calls_c[0].name, "foo");
+        assert_eq!(calls_c[0].arguments, "{\"a\":1}");
+
+        // 3b. Repeated same name with empty id AFTER complete JSON starts a second call
+        let mut d = CallAssembler::default();
+        assert_eq!(d.push(&json!({"index":0,"id":"c1","function":{"name":"foo","arguments":"{\"a\":1}"}})), Some("foo".into()));
+        assert_eq!(d.push(&json!({"index":0,"function":{"name":"foo","arguments":"{\"b\":2}"}})), Some("foo".into()));
+        let calls_d = d.finish();
+        assert_eq!(calls_d.len(), 2);
+        assert_eq!(calls_d[0].id, "c1");
+        assert_eq!(calls_d[0].arguments, "{\"a\":1}");
+        assert_eq!(calls_d[1].id, "call_1_0");
+        assert_eq!(calls_d[1].arguments, "{\"b\":2}");
     }
 
     #[test]

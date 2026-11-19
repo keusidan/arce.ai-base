@@ -270,8 +270,9 @@ pub mod hosts {
         {
             return true;
         }
-        // 6to4 2002::/16
-        if b[0] == 0x20 && b[1] == 0x02 {
+        // 6to4 2002::/16, Teredo 2001::/32, Discard-Only 100::/64
+        let seg = addr.segments();
+        if seg[0] == 0x2002 || (seg[0] == 0x2001 && seg[1] == 0x0000) || (seg[0] == 0x0100 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0) {
             return true;
         }
         // IPv4-translated ::ffff:0:0:0/96
@@ -584,11 +585,18 @@ mod tests {
             "https://[64:ff9b::127.0.0.1]/",
             "https://[64:ff9b::169.254.169.254]/",
             "https://[2002:7f00:0001::1]/",
+            "https://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/",
+            "https://[2001:0:7f00:1::1]/",
+            "https://[100::1]/",
             "https://[fec0::1]/",
             "https://[::ffff:0:127.0.0.1]/",
         ] {
             assert!(hosts::problem(url, &any, false).is_some(), "{url} should be refused");
         }
+        assert!(hosts::problem("https://[2001:4860:4860::8888]/", &any, false).is_none());
+        assert!(!hosts::is_private("2001:4860:4860::8888"));
+        assert!(hosts::is_private("2001:0:7f00:1::1"));
+        assert!(hosts::is_private("100::1"));
         assert!(hosts::problem("https://42.be/", &any, false).is_none());
         assert!(hosts::problem("https://1234.de/", &any, false).is_none());
         assert!(!hosts::is_private("42.be"));
