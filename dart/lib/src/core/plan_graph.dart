@@ -120,6 +120,12 @@ class PlanGraph {
             stack.add(')');
           case '{':
             stack.add('}');
+          case '>'
+              when stack.isEmpty &&
+                  i > 0 &&
+                  _isIdChar(line.codeUnitAt(i - 1)) &&
+                  line.indexOf(']', i + 1) >= 0:
+            stack.add(']');
           case ']' || ')' || '}':
             final idx = stack.lastIndexOf(ch);
             if (idx >= 0) stack.removeRange(idx, stack.length);
@@ -132,6 +138,12 @@ class PlanGraph {
     }
     return out;
   }
+
+  static bool _isIdChar(int code) =>
+      (code >= 0x41 && code <= 0x5a) ||
+      (code >= 0x61 && code <= 0x7a) ||
+      (code >= 0x30 && code <= 0x39) ||
+      code == 0x5f;
 
   static (String, String, List<String>) _maskQuotes(String line) {
     var prefix = '\uFFFC';

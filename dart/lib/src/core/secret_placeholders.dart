@@ -88,7 +88,7 @@ abstract final class SecretHosts {
   }) {
     final text = url.trim();
     if (text.isEmpty) return 'the address is empty';
-    if (RegExp(r'[\s\\\u0000-\u001f\u007f]').hasMatch(text))
+    if (RegExp(r'[\s\\\u0000-\u001f\u007f-\u009f]').hasMatch(text))
       return 'the address has a space, a backslash or a control character';
     final schemeIdx = text.indexOf('://');
     if (schemeIdx < 0) return 'the address is not a full URL (https://…)';

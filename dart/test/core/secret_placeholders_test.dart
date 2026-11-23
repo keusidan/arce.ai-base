@@ -142,6 +142,9 @@ void main() {
         'https://generativelanguage.googleapis.com\n.evil.example/x',
         'https://generativelanguage.googleapis.com\t/x',
         'https://generativelanguage.googleapis.com\u0000.evil.example/x',
+        'https://generativelanguage.googleapis.com/x\u0080',
+        'https://generativelanguage.googleapis.com/x\u0085y',
+        'https://generativelanguage.googleapis.com/x\u009f',
         'https://generativelanguage%2egoogleapis.com/x',
         'https://generativelanguage.googleapis.com%40evil.example/x',
         'https://ｇenerativelanguage.googleapis.com/x',
@@ -153,6 +156,9 @@ void main() {
           isNotNull,
           reason: url
               .replaceAll('\u0000', r'\0')
+              .replaceAll('\u0080', r'\u0080')
+              .replaceAll('\u0085', r'\u0085')
+              .replaceAll('\u009f', r'\u009f')
               .replaceAll('\n', r'\n')
               .replaceAll('\t', r'\t'),
         );

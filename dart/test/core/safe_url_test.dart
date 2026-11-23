@@ -14,6 +14,12 @@ void main() {
       'example.com',
       reason: 'spaces and line breaks around it are dropped',
     );
+    expect(safeWebUri('https://example.com:8080/x')!.port, 8080);
+    expect(
+      safeWebUri('https://[2001:4860:4860::8888]/x')!.host,
+      '2001:4860:4860::8888',
+    );
+    expect(safeWebUri('https://[2001:4860:4860::8888]:8080/x')!.port, 8080);
   });
 
   test('anything that would start another app, read a file or run a script is not opened', () {
@@ -34,7 +40,17 @@ void main() {
       'http://:@evil.com/',
       'https://example.com /x',
       'https://example.com\t/x',
+      'https://example.com%09/x',
+      'https://example.com%0A/x',
+      'https://example.com%0D/x',
       'https://example.com%20/x',
+      'https://example.com%40evil.com/',
+      'https://example.com%2Fevil.com/',
+      'https://example.com:0/',
+      'https://example.com:-1/',
+      'https://example.com:99999/',
+      'https://example.com:99999999999999999999/',
+      'https://[2001:4860:4860::8888]:99999/x',
       'https://ex ample.com/x',
       'https://example.com/?q=a\u0085b',
       'https://example.com/\u0080',

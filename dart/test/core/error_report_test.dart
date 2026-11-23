@@ -53,9 +53,9 @@ void main() {
 
     test('メールアドレスと、端末の中の場所（ユーザー名が入る）', () {
       expect(r('mail me@example.com'), 'mail [email]');
-      expect(r('/home/ponzu/.cache/x'), '/home/[user]/.cache/x');
-      expect(r('/Users/ponzu/Library'), '/Users/[user]/Library');
-      expect(r(r'C:\Users\ponzu\AppData'), r'C:\Users\[user]\AppData');
+      expect(r('/home/alice/.cache/x'), '/home/[user]/.cache/x');
+      expect(r('/Users/alice/Library'), '/Users/[user]/Library');
+      expect(r(r'C:\Users\alice\AppData'), r'C:\Users\[user]\AppData');
       expect(r('/data/user/0/ai.arce.app/files/db'), '/data/[app]/files/db');
       expect(
         r('/storage/emulated/0/Download/a.gguf'),
@@ -75,7 +75,7 @@ void main() {
         '#1      _rootRun (dart:async/zone.dart:1399:13)',
         '#2      State.setState (package:flutter/src/widgets/framework.dart:1200:5)',
         '#3      Baz.run (package:arce_ai/core/chat_controller.dart:900:3)',
-        '#4      main (file:///home/ponzu/app/lib/main.dart:3:1)',
+        '#4      main (file:///home/alice/app/lib/main.dart:3:1)',
       ].join('\n');
       final frames = ErrorRedactor.appFrames(
         stack.replaceAll('\\\n', '\n'),

@@ -107,6 +107,14 @@ flowchart TD
     expect(g.edges, [('b', 'c'), ('d', 'e'), ('e', 'f'), ('g', 'h')]);
   });
 
+  test('semicolons inside asymmetric flag nodes do not split statements while normal arrows split normally', () {
+    final g = PlanGraph.parse(
+      'flowchart TD\n  a>Flag; 1] --> b[Next]; c --> d',
+    )!;
+    expect(g.labels, {'a': 'Flag; 1', 'b': 'Next', 'c': '', 'd': ''});
+    expect(g.edges, [('a', 'b'), ('c', 'd')]);
+  });
+
   test('cycle returns all cyclic nodes across figure-8, disjoint cycles, and self-loops', () {
     final figure8 = PlanGraph.parse('''
 flowchart TD

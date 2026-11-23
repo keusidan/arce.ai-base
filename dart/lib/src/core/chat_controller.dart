@@ -1193,6 +1193,7 @@ class ChatController {
       config.agentOverride,
       useModel: config.aiAgentSelection && _engine.isLoaded,
     );
+    if (_disposed) return;
     final extra = _extraTools == null
         ? const <ToolDefinition>[]
         : await _extraTools();
@@ -1277,6 +1278,7 @@ class ChatController {
         thinking,
         actor,
       );
+      if (_disposed) return;
       if (room != null) {
         activities.add(ToolActivity('Compaction', room));
         _replace(id, (m) => m.copyWith(activities: List.of(activities)));
@@ -1333,6 +1335,7 @@ class ChatController {
           thinkingPrefill: roundThinkingPrefill,
           actor: actor,
         );
+        if (_disposed) return;
         if (result.errorMessage != null) {
           if (result.answer.isNotEmpty || result.thinking.isNotEmpty) {
             _history.add(AssistantTurn(result.answer, null, result.thinking));
@@ -1545,6 +1548,7 @@ class ChatController {
           final (toolStage, toolDetail) = _toolStage(call);
           meter.stage(toolStage, detail: toolDetail);
           final outcome = await _toolRuntime.run(call);
+          if (_disposed) return;
           meter.toolRun();
           if (_isExternal(call)) _sawExternal = true;
           activities.add(outcome.activity);
@@ -1645,6 +1649,7 @@ class ChatController {
     meter.stage('会話の前半を要約しています');
     final older = _history.sublist(0, cut);
     final summary = await _summaryOf(older, c, context);
+    if (_disposed) return null;
     if (summary == null) {
       // no summary: the request goes as it is (the engine or provider will say if it does not fit)
       return note.isEmpty
@@ -1712,6 +1717,7 @@ class ChatController {
         c.summaryChars,
         context,
       );
+      if (_disposed) return null;
       if (next == null) return null;
       summary = next;
     }

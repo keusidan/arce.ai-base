@@ -24,7 +24,14 @@ Uri? safeWebUri(String? raw) {
   if (uri == null) return null;
   final scheme = uri.scheme.toLowerCase();
   if (scheme != 'http' && scheme != 'https') return null;
-  if (uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.host.contains('%20')) {
+  if (uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.host.contains('%')) {
+    return null;
+  }
+  try {
+    if (uri.hasPort && (uri.port < 1 || uri.port > 65535)) {
+      return null;
+    }
+  } on FormatException {
     return null;
   }
   return uri;
