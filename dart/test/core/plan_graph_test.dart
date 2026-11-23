@@ -86,9 +86,54 @@ flowchart TD
   test('a cycle is found, and a graph with one has no waves', () {
     final g = PlanGraph.parse('a --> b\nb --> c\nc --> a')!;
     final cycle = g.cycle()!;
-    expect(cycle.first, cycle.last);
     expect(cycle.toSet(), {'a', 'b', 'c'});
     expect(g.waves(), isEmpty);
+  });
+
+  test('semicolons inside unquoted pipe labels and node delimiters do not split statements', () {
+    final g = PlanGraph.parse(
+      'flowchart TD\n  b -->|edge; lbl| c[Call foo(bar)]\n'
+      '  d[Step 1; init] --> e(Run x; y) --> f{if a; b}; g[a | b; c] --> h',
+    )!;
+    expect(g.labels, {
+      'b': '',
+      'c': 'Call foo(bar)',
+      'd': 'Step 1; init',
+      'e': 'Run x; y',
+      'f': 'if a; b',
+      'g': 'a | b; c',
+      'h': '',
+    });
+    expect(g.edges, [('b', 'c'), ('d', 'e'), ('e', 'f'), ('g', 'h')]);
+  });
+
+  test('cycle returns all cyclic nodes across figure-8, disjoint cycles, and self-loops', () {
+    final figure8 = PlanGraph.parse('''
+flowchart TD
+  a --> b
+  b --> c
+  c --> a
+  b --> d
+  d --> b
+''')!;
+    expect(figure8.cycle()!.toSet(), {'a', 'b', 'c', 'd'});
+    expect(figure8.waves(), isEmpty);
+
+    final disjoint = PlanGraph.parse('''
+flowchart TD
+  u --> a
+  a --> b
+  b --> a
+  c --> d
+  d --> c
+  b --> v
+''')!;
+    expect(disjoint.cycle()!.toSet(), {'a', 'b', 'c', 'd'});
+    expect(disjoint.waves(), isEmpty);
+
+    final selfLoop = PlanGraph({'a': '', 'b': ''}, [('a', 'a')]);
+    expect(selfLoop.cycle(), ['a']);
+    expect(selfLoop.waves(), isEmpty);
   });
 
   test('text without a node is null; a lone node is a plan of one', () {

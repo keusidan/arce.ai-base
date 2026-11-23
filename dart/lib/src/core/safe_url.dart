@@ -11,16 +11,22 @@ Uri? safeWebUri(String? raw) {
   if (raw == null) return null;
   final text = raw.trim();
   if (text.isEmpty || text.length > 4096) return null;
-  if (RegExp(r'[\u0000-\u001f\u007f]').hasMatch(text)) return null;
+  if (RegExp(r'[\u0000-\u001f\u007f-\u009f]').hasMatch(text)) return null;
   final schemeEnd = text.indexOf('://');
   if (schemeEnd < 0) return null;
   final afterScheme = text.substring(schemeEnd + 3);
   if (afterScheme.startsWith('/') || afterScheme.startsWith(r'\')) return null;
+  final authority = afterScheme.split(RegExp(r'[/?#]')).first;
+  if (authority.contains('@') || RegExp(r'\s').hasMatch(authority)) {
+    return null;
+  }
   final uri = Uri.tryParse(text);
   if (uri == null) return null;
   final scheme = uri.scheme.toLowerCase();
   if (scheme != 'http' && scheme != 'https') return null;
-  if (uri.host.isEmpty || uri.userInfo.isNotEmpty) return null;
+  if (uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.host.contains('%20')) {
+    return null;
+  }
   return uri;
 }
 

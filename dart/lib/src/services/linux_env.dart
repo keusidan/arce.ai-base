@@ -397,12 +397,17 @@ class LinuxEnvironment {
     final count = _listeners.length;
     try {
       for (var i = 0; i < count; i++) {
+        if (_disposed) break;
         _listeners[i]?.call();
       }
     } finally {
       _notifyDepth--;
       if (_notifyDepth == 0) {
-        _listeners.removeWhere((l) => l == null);
+        if (_disposed) {
+          _listeners.clear();
+        } else {
+          _listeners.removeWhere((l) => l == null);
+        }
       }
     }
   }
@@ -416,7 +421,13 @@ class LinuxEnvironment {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _listeners.clear();
+    if (_notifyDepth > 0) {
+      for (var i = 0; i < _listeners.length; i++) {
+        _listeners[i] = null;
+      }
+    } else {
+      _listeners.clear();
+    }
   }
 
   /// Reads the state from the Android side (cheap: the workspace is measured on a block grid).

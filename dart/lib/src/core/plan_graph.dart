@@ -98,14 +98,34 @@ class PlanGraph {
     final out = <String>[];
     for (final line in text.split('\n')) {
       var quoted = false;
+      var inPipe = false;
+      final stack = <String>[];
       var start = 0;
       for (var i = 0; i < line.length; i++) {
         final ch = line[i];
         if (ch == '"') {
           quoted = !quoted;
-        } else if (ch == ';' && !quoted) {
-          out.add(line.substring(start, i));
-          start = i + 1;
+          continue;
+        }
+        if (quoted) continue;
+        if (ch == '|' && stack.isEmpty) {
+          inPipe = !inPipe;
+          continue;
+        }
+        if (inPipe) continue;
+        switch (ch) {
+          case '[':
+            stack.add(']');
+          case '(':
+            stack.add(')');
+          case '{':
+            stack.add('}');
+          case ']' || ')' || '}':
+            final idx = stack.lastIndexOf(ch);
+            if (idx >= 0) stack.removeRange(idx, stack.length);
+          case ';' when stack.isEmpty:
+            out.add(line.substring(start, i));
+            start = i + 1;
         }
       }
       out.add(line.substring(start));
@@ -228,33 +248,71 @@ class PlanGraph {
     return out;
   }
 
-  /// A cycle in the arrows (the ids along it), or null. A plan with a cycle can never finish.
+  /// All node ids belonging to a cycle (strongly connected component of size > 1 or self-loop),
+  /// in declaration order, or null when the graph is acyclic. A plan with a cycle can never finish.
   List<String>? cycle() {
-    final deps = dependencies;
-    final state = <String, int>{}; // 1 = on the way, 2 = done
-    final stack = <String>[];
-    List<String>? found;
-    void visit(String id) {
-      if (found != null || state[id] == 2) return;
-      if (state[id] == 1) {
-        found = [...stack.sublist(stack.indexOf(id)), id];
-        return;
+    final ids = labels.keys.toList();
+    final n = ids.length;
+    if (n == 0) return null;
+    final idxOf = <String, int>{for (var i = 0; i < n; i++) ids[i]: i};
+    final adj = List<List<int>>.generate(n, (_) => <int>[]);
+    final selfLoop = List<bool>.filled(n, false);
+    for (final (f, t) in edges) {
+      final u = idxOf[f];
+      final v = idxOf[t];
+      if (u != null && v != null) {
+        if (u == v) {
+          selfLoop[u] = true;
+        } else {
+          adj[u].add(v);
+        }
       }
-      state[id] = 1;
-      stack.add(id);
-      for (final d in deps[id] ?? const <String>{}) {
-        visit(d);
-        if (found != null) return;
+    }
+    var index = 0;
+    final indices = List<int>.filled(n, -1);
+    final lowlink = List<int>.filled(n, 0);
+    final onStack = List<bool>.filled(n, false);
+    final stack = <int>[];
+    final inCycle = List<bool>.filled(n, false);
+
+    void strongconnect(int v) {
+      indices[v] = index;
+      lowlink[v] = index;
+      index++;
+      stack.add(v);
+      onStack[v] = true;
+      for (final w in adj[v]) {
+        if (indices[w] == -1) {
+          strongconnect(w);
+          if (lowlink[w] < lowlink[v]) lowlink[v] = lowlink[w];
+        } else if (onStack[w]) {
+          if (indices[w] < lowlink[v]) lowlink[v] = indices[w];
+        }
       }
-      stack.removeLast();
-      state[id] = 2;
+      if (lowlink[v] == indices[v]) {
+        final scc = <int>[];
+        while (true) {
+          final w = stack.removeLast();
+          onStack[w] = false;
+          scc.add(w);
+          if (w == v) break;
+        }
+        if (scc.length > 1) {
+          for (final w in scc) {
+            inCycle[w] = true;
+          }
+        }
+      }
     }
 
-    for (final id in labels.keys) {
-      visit(id);
-      if (found != null) break;
+    for (var v = 0; v < n; v++) {
+      if (indices[v] == -1) strongconnect(v);
     }
-    return found;
+    final cyc = <String>[
+      for (var i = 0; i < n; i++)
+        if (inCycle[i] || selfLoop[i]) ids[i],
+    ];
+    return cyc.isEmpty ? null : cyc;
   }
 
   /// The ids in rounds: everything in a round can run at the same time, and needs only earlier rounds.

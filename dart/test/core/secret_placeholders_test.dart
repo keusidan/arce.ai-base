@@ -273,6 +273,22 @@ void main() {
       expect(p('https://api.example.com/x', [' API.Example.com ']), isNull);
     });
 
+    test('allows normalizes host and wildcard/exact allowlist entries consistently', () {
+      expect(SecretHosts.allows('api.example.com', ['*.example.com.']), isTrue);
+      expect(
+        SecretHosts.allows('API.Example.com', ['api.example.com']),
+        isTrue,
+      );
+      expect(
+        SecretHosts.allows('api.example.com.', ['*.EXAMPLE.COM.']),
+        isTrue,
+      );
+      expect(SecretHosts.allows('example.com', ['*.example.com.']), isFalse);
+      expect(SecretHosts.allows('', ['*']), isFalse);
+      expect(SecretHosts.allows('   ', ['*']), isFalse);
+      expect(SecretHosts.allows('api.example.com', ['*.']), isFalse);
+    });
+
     test('hosts written in a text: urls with other schemes too, once each; what cannot be read is returned as written', () {
       expect(
         SecretHosts.hostsInText(

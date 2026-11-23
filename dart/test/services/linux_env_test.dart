@@ -387,4 +387,18 @@ void main() {
     expect(formatBytes(2147483648), '2.1 GB');
     expect(formatBytes(30000000), '30 MB');
   });
+
+  test('re-entrant dispose during notifyListeners does not throw or invoke subsequent listeners', () {
+    final env = LinuxEnvironment(android: false);
+    var secondCalls = 0;
+    env.addListener(() => env.dispose());
+    env.addListener(() => secondCalls++);
+
+    expect(() => env.notifyListeners(), returnsNormally);
+    expect(secondCalls, 0);
+    expect(env.hasListeners, isFalse);
+
+    env.notifyListeners();
+    expect(secondCalls, 0);
+  });
 }

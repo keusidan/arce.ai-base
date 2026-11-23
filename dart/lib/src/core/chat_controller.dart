@@ -643,8 +643,12 @@ class ChatController {
   bool get hasListeners => _listeners.any((l) => l != null);
 
   /// Broadcast stream of [ChatState] updates for pure-Dart callers.
-  Stream<ChatState> get states =>
-      (_stateStream ??= StreamController<ChatState>.broadcast()).stream;
+  Stream<ChatState> get states {
+    if (_disposed && _stateStream == null) {
+      return const Stream<ChatState>.empty();
+    }
+    return (_stateStream ??= StreamController<ChatState>.broadcast()).stream;
+  }
 
   void addListener(void Function() listener) {
     if (_disposed) return;
@@ -670,12 +674,17 @@ class ChatController {
     final count = _listeners.length;
     try {
       for (var i = 0; i < count; i++) {
+        if (_disposed) break;
         _listeners[i]?.call();
       }
     } finally {
       _notifyDepth--;
       if (_notifyDepth == 0) {
-        _listeners.removeWhere((l) => l == null);
+        if (_disposed) {
+          _listeners.clear();
+        } else {
+          _listeners.removeWhere((l) => l == null);
+        }
       }
     }
     if (!_disposed && _stateStream != null && !_stateStream!.isClosed) {
@@ -686,17 +695,27 @@ class ChatController {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _listeners.clear();
+    if (_notifyDepth > 0) {
+      for (var i = 0; i < _listeners.length; i++) {
+        _listeners[i] = null;
+      }
+    } else {
+      _listeners.clear();
+    }
     _stateStream?.close();
+    stop();
   }
 
   void _update(ChatState Function(ChatState) change) {
+    if (_disposed) return;
     _state = change(_state);
     notifyListeners();
   }
 
-  void setThinking(bool enabled) =>
-      _update((s) => s.copyWith(thinkingEnabled: enabled));
+  void setThinking(bool enabled) {
+    if (_disposed) return;
+    _update((s) => s.copyWith(thinkingEnabled: enabled));
+  }
 
   ConversationSnapshot snapshot() => ConversationSnapshot(
     messages: _state.messages,
@@ -705,6 +724,7 @@ class ChatController {
   );
 
   void restore(ConversationSnapshot snapshot) {
+    if (_disposed) return;
     _history
       ..clear()
       ..addAll(snapshot.history);
@@ -729,8 +749,10 @@ class ChatController {
     );
   }
 
-  void clear() =>
-      restore(const ConversationSnapshot(messages: [], history: [], nextId: 0));
+  void clear() {
+    if (_disposed) return;
+    restore(const ConversationSnapshot(messages: [], history: [], nextId: 0));
+  }
 
   /// The texts the next request would carry, split by where they come from, so the screen can say how
   /// many tokens it is before it is sent: the app's instructions, the tool definitions, the
@@ -805,7 +827,8 @@ class ChatController {
 
   /// Returns when the reply has finished (or stopped for a question); callers may ignore it.
   Future<void> send(String text, {List<Attachment> attachments = const []}) {
-    if ((text.trim().isEmpty && attachments.isEmpty) ||
+    if (_disposed ||
+        (text.trim().isEmpty && attachments.isEmpty) ||
         _state.isGenerating ||
         _busy) {
       return Future.value();
@@ -837,14 +860,14 @@ class ChatController {
   /// tools (a tool that is running is not cut off), or sent as the next message when the reply ends
   /// first. Returns false when nothing is running (use [send]) or the text is empty.
   bool interject(String text) {
-    if (text.trim().isEmpty || !isRunning) return false;
+    if (_disposed || text.trim().isEmpty || !isRunning) return false;
     _update((s) => s.copyWith(queued: [...s.queued, text.trim()]));
     return true;
   }
 
   /// Takes back a text that was queued by [interject], before the model has read it.
   void unqueue(int index) {
-    if (index < 0 || index >= _state.queued.length) return;
+    if (_disposed || index < 0 || index >= _state.queued.length) return;
     _update((s) => s.copyWith(queued: [...s.queued]..removeAt(index)));
   }
 
@@ -867,7 +890,9 @@ class ChatController {
 
   /// Answers the pending question tile (or approves a settings change) and resumes generation.
   Future<void> answer(List<String> selected, String? freeText) async {
-    if (_state.pendingQuestion == null || _busy) return Future.value();
+    if (_disposed || _state.pendingQuestion == null || _busy) {
+      return Future.value();
+    }
     final free = freeText != null && freeText.trim().isNotEmpty
         ? [freeText]
         : const <String>[];
@@ -956,6 +981,7 @@ class ChatController {
         _busy = false;
       }
     }
+    if (_disposed) return;
     if (pending == null && draft == null && changes == null) _userInputs++;
     _history.add(ToolResponseTurn(toolResponse));
     _append(
@@ -1016,7 +1042,8 @@ class ChatController {
 
   /// Replaces the last reply with a fresh one generated from the same context.
   Future<void> regenerate() {
-    if (_state.isGenerating ||
+    if (_disposed ||
+        _state.isGenerating ||
         _busy ||
         _state.messages.isEmpty ||
         _state.messages.last.role != Role.assistant) {
@@ -1030,7 +1057,7 @@ class ChatController {
   }
 
   Future<void> continueReply() {
-    if (!_state.canContinue || _busy) return Future.value();
+    if (_disposed || !_state.canContinue || _busy) return Future.value();
     final partial = _state.messages.last;
     var roundPrefill = partial.text;
     var thinkingPrefill = '';
@@ -1109,6 +1136,7 @@ class ChatController {
     List<ToolActivity> initialActivities = const [],
     DateTime? originalTime,
   }) async {
+    if (_disposed) return;
     _busy = true;
     _stopRequested = false;
     _stopSignal.reset();
@@ -1140,6 +1168,7 @@ class ChatController {
   /// the reply has ended (finished or stopped). After an error or a question the texts stay queued,
   /// shown under the input, until the user takes them back or the next reply reads them.
   Future<void> _sendQueued() {
+    if (_disposed) return Future.value();
     final done =
         _state.task == TaskState.completed ||
         _state.task == TaskState.cancelled;
@@ -1167,6 +1196,7 @@ class ChatController {
     final extra = _extraTools == null
         ? const <ToolDefinition>[]
         : await _extraTools();
+    if (_disposed) return;
     final canDelegate = delegateEnabled?.call() ?? false;
     final tools = [
       for (final t in agent.tools)
@@ -1636,6 +1666,7 @@ class ChatController {
   /// Summarizes the conversation now (the button under the input), whatever the context window says.
   /// Returns what happened, in a sentence for the screen.
   Future<String> compactNow() async {
+    if (_disposed) return '';
     if (isRunning) return '返信の最中は要約できません';
     final c = _settings().compaction;
     final cut = Compaction.cutIndex(_history, c.keepTurns);
@@ -1648,6 +1679,7 @@ class ChatController {
     try {
       final older = _history.sublist(0, cut);
       final summary = await _summaryOf(older, c, contextTokens?.call() ?? 8192);
+      if (_disposed) return '';
       if (summary == null) return '要約を書けませんでした。もう一度試すか、別のモデルで試してください';
       final replaced = Compaction.replace(_history, cut, summary);
       _history
@@ -1853,7 +1885,7 @@ class ChatController {
     }
 
     // stopped before this request could start: it is not sent
-    if (_stopRequested) {
+    if (_stopRequested || _disposed) {
       return _Attempt(
         FinishReason.cancelled,
         thinking.toString(),
@@ -1960,11 +1992,13 @@ class ChatController {
   }
 
   void _finishWith(TaskState state) {
+    if (_disposed) return;
     _update((s) => s.copyWith(task: state));
     _store(snapshot(), generating: false);
   }
 
   void _fail(int id, String reason) {
+    if (_disposed) return;
     onFailure?.call(reason);
     _replace(id, (m) => m.copyWith(finish: FinishReason.error));
     _update((s) => s.copyWith(task: TaskState.error, error: reason));

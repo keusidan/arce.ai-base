@@ -179,6 +179,7 @@ abstract final class Compaction {
     String summary,
   ) {
     if (history.isEmpty) return const [];
+    if (cut < 0) cut = 0;
     if (cut >= history.length) {
       return [UserTurn('$summaryHeader\n${summary.trim()}')];
     }

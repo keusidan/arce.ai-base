@@ -157,9 +157,11 @@ abstract final class SecretHosts {
         : null;
   }
 
-  /// Whether [host] (already normalized) is one of [allowed]: the same name, `*.example.com` for any name
+  /// Whether [host] is one of [allowed]: the same name, `*.example.com` for any name
   /// under it (not example.com itself), or `*` for any. An entry may be written as a URL.
   static bool allows(String host, List<String> allowed) {
+    final normalizedHost = normalizeHost(host);
+    if (normalizedHost == null) return false;
     for (final raw in allowed) {
       var entry = raw.trim().toLowerCase();
       if (entry.isEmpty) continue;
@@ -168,9 +170,15 @@ abstract final class SecretHosts {
         entry = normalizeHost(Uri.tryParse(entry)?.host ?? '') ?? '';
       if (entry.isEmpty) continue;
       if (entry.startsWith('*.')) {
-        final suffix = entry.substring(1); // .example.com
-        if (host.endsWith(suffix) && host.length > suffix.length) return true;
-      } else if (normalizeHost(entry) == host) {
+        final dom = normalizeHost(entry.substring(2));
+        if (dom != null) {
+          final suffix = '.$dom';
+          if (normalizedHost.endsWith(suffix) &&
+              normalizedHost.length > suffix.length) {
+            return true;
+          }
+        }
+      } else if (normalizeHost(entry) == normalizedHost) {
         return true;
       }
     }

@@ -159,6 +159,18 @@ void main() {
       expect((out[1] as AssistantTurn).text, '答え3');
       expect(out.whereType<UserTurn>(), hasLength(2));
     });
+
+    test('negative cut is clamped to 0 without throwing RangeError', () {
+      final history = [const UserTurn('u1'), const AssistantTurn('a1')];
+      final out = Compaction.replace(history, -1, '  sum  ');
+      expect(out, hasLength(2));
+      final first = out.first as UserTurn;
+      expect(first.text, startsWith(Compaction.summaryHeader));
+      expect(first.text, contains('sum'));
+      expect(first.text, endsWith('${Compaction.currentMessageHeader}\nu1'));
+      expect((out[1] as AssistantTurn).text, 'a1');
+      expect(Compaction.replace(const [], -1, 'sum'), isEmpty);
+    });
   });
 
   group('in a conversation', () {
