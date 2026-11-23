@@ -28,6 +28,7 @@ cargo test
 
 ```bash
 cd dart
+dart pub get
 dart analyze
 dart test
 ```
