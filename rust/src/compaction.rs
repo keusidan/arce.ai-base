@@ -30,7 +30,7 @@ pub fn estimate_messages(messages: &[Message]) -> u64 {
 }
 
 fn is_user_message(m: &Message) -> bool {
-    matches!(m, Message::User { content } if !content.starts_with(FEEDBACK_PREFIX))
+    matches!(m, Message::User { content, .. } if !content.starts_with(FEEDBACK_PREFIX))
 }
 
 /// Where the kept part starts: the `[keep_turns]`-th last message of the user. None when there is
@@ -86,7 +86,7 @@ pub fn lines(turns: &[Message], turn_chars: usize, tool_chars: usize) -> Vec<Str
     let mut out = vec![];
     for t in turns {
         match t {
-            Message::User { content } => out.push(format!("User: {}", cut(content.trim(), turn_chars))),
+            Message::User { content, .. } => out.push(format!("User: {}", cut(content.trim(), turn_chars))),
             Message::Assistant { content, tool_calls, .. } => {
                 let mut parts = vec![];
                 if !content.trim().is_empty() {

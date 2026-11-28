@@ -41,6 +41,9 @@ impl ToolCall {
 pub enum Message {
     User {
         content: String,
+        /// `data:` URLs (base64) attached to this message, sent as `image_url` parts
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<String>,
     },
     Assistant {
         content: String,
@@ -58,11 +61,16 @@ pub enum Message {
 
 impl Message {
     pub fn user(text: impl Into<String>) -> Message {
-        Message::User { content: text.into() }
+        Message::User { content: text.into(), images: vec![] }
+    }
+
+    /// A user message with attached images (`data:` URLs).
+    pub fn user_with_images(text: impl Into<String>, images: Vec<String>) -> Message {
+        Message::User { content: text.into(), images }
     }
     pub fn text(&self) -> &str {
         match self {
-            Message::User { content } | Message::Assistant { content, .. } | Message::Tool { content, .. } => content,
+            Message::User { content, .. } | Message::Assistant { content, .. } | Message::Tool { content, .. } => content,
         }
     }
     /// Everything that is sent of it, for counting.
@@ -71,6 +79,7 @@ impl Message {
             Message::Assistant { content, tool_calls, .. } => {
                 content.len() + tool_calls.iter().map(|c| c.name.len() + c.arguments.len() + 16).sum::<usize>()
             }
+            Message::User { content, images } => content.len() + images.iter().map(|i| i.len()).sum::<usize>(),
             other => other.text().len(),
         }
     }
@@ -203,7 +212,17 @@ pub fn wire_messages(system: &str, messages: &[Message], native: bool, pass_reas
     };
     for m in messages {
         match m {
-            Message::User { content } => push_user(&mut out, content.clone()),
+            Message::User { content, images } => {
+                if images.is_empty() {
+                    push_user(&mut out, content.clone());
+                } else {
+                    let mut parts = vec![json!({ "type": "text", "text": content })];
+                    for i in images {
+                        parts.push(json!({ "type": "image_url", "image_url": { "url": i } }));
+                    }
+                    out.push(json!({ "role": "user", "content": parts }));
+                }
+            }
             Message::Assistant { content, reasoning, tool_calls } => {
                 let native_calls: Vec<&ToolCall> =
                     if native { tool_calls.iter().filter(|c| answered.contains(c.id.as_str())).collect() } else { vec![] };
@@ -739,6 +758,25 @@ mod tests {
         let calls = a.finish();
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0].arguments, "{\"p\":\"}{\"}");
+    }
+
+    #[test]
+    fn user_message_with_images_sends_image_url_parts() {
+        let m = Message::user_with_images("what is this?", vec!["data:image/png;base64,AAAA".into()]);
+        let w = wire_messages("sys", &[m], true, false);
+        let user = &w[1];
+        assert_eq!(user["role"], "user");
+        let parts = user["content"].as_array().unwrap();
+        assert_eq!(parts[0], json!({ "type": "text", "text": "what is this?" }));
+        assert_eq!(parts[1]["type"], "image_url");
+        assert_eq!(parts[1]["image_url"]["url"], "data:image/png;base64,AAAA");
+    }
+
+    #[test]
+    fn plain_user_message_stays_a_string() {
+        let m = Message::user("hello");
+        let w = wire_messages("sys", &[m], true, false);
+        assert_eq!(w[1]["content"], "hello");
     }
 
     #[test]
