@@ -269,6 +269,9 @@ pub struct Hook {
 #[serde(default)]
 pub struct McpServer {
     pub id: String,
+    /// empty: a stdio server started with `command`; set: a Streamable HTTP server at this address
+    #[serde(default)]
+    pub url: String,
     pub command: String,
     pub args: Vec<String>,
     /// values may use `{{secret:ID}}`
