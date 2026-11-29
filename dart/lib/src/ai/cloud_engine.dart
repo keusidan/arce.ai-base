@@ -24,9 +24,10 @@ class CloudEngine implements InferenceEngine {
 
   bool _cancelled = false;
 
-  /// Nothing is loaded on the device, so a cloud model is ready as soon as it is selected.
+  /// A cloud model is ready as soon as it is selected and the chosen provider is not the
+  /// placeholder none.
   @override
-  bool get isLoaded => true;
+  bool get isLoaded => provider.id != 'none';
 
   @override
   Future<void> load(LoadParams params) async {}
