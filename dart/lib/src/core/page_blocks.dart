@@ -159,4 +159,22 @@ abstract final class PageBlocks {
   static String pageOfSvg(String svg) =>
       '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
       '<body style="margin:0;background:#fff;display:flex;justify-content:center">$svg</body>';
+
+  /// A Mermaid diagram in a page that draws it: the diagram text is laid in a
+  /// `<pre class="mermaid">` (escaped, so its `-->` and quotes stay text) and
+  /// mermaid.js, read from a CDN, turns it into a picture.
+  static String pageOfMermaid(String diagram) {
+    final escaped = diagram
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    return '<!doctype html><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<body style="margin:0;background:#fff;display:flex;justify-content:center;padding:12px">'
+        '<pre class="mermaid" style="width:100%;text-align:center">'
+        '$escaped</pre>'
+        '<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>'
+        '<script>mermaid.initialize({startOnLoad:true,securityLevel:"loose"});</script>'
+        '</body>';
+  }
 }

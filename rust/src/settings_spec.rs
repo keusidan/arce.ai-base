@@ -310,6 +310,23 @@ impl Default for SearchSettings {
     }
 }
 
+/// The tool `phone`, which operates a phone connected to the PC through adb (USB, or over Wi-Fi as
+/// `IP:5555`): offered or not, and the adb program it runs.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PhoneSettings {
+    /// off by default: it reaches a phone the user connected, so the user turns it on
+    pub enabled: bool,
+    /// the adb program on the PC's PATH
+    pub adb: String,
+}
+
+impl Default for PhoneSettings {
+    fn default() -> Self {
+        PhoneSettings { enabled: false, adb: "adb".into() }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct UiSettings {
@@ -364,6 +381,7 @@ pub struct Settings {
     pub hooks: Vec<Hook>,
     pub mcp: McpSettings,
     pub search: SearchSettings,
+    pub phone: PhoneSettings,
     pub ui: UiSettings,
     pub providers: Vec<ProviderConfig>,
     /// hosts each stored secret may be sent to, by id
@@ -396,6 +414,7 @@ impl Default for Settings {
             hooks: vec![],
             mcp: McpSettings::default(),
             search: SearchSettings::default(),
+            phone: PhoneSettings::default(),
             ui: UiSettings::default(),
             providers: vec![],
             secret_hosts: BTreeMap::new(),
@@ -546,6 +565,8 @@ pub const CHAT_CHANGEABLE: &[(&str, &str)] = &[
     ("coding.result_chars", "plan が読む結果の長さ"),
     ("search.enabled", "Web 検索"),
     ("search.max_results", "検索結果の件数"),
+    ("phone.enabled", "スマホを操作する（phone）"),
+    ("phone.adb", "phone が動かす adb プログラム"),
     ("ui.show_thinking", "思考の表示（full / summary / hidden）"),
     ("ui.markdown", "Markdown を整えて表示"),
     ("ui.run_summary", "返信のあとの集計の行"),

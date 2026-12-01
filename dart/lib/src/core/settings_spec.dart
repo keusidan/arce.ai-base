@@ -548,6 +548,16 @@ abstract final class AgentSettings {
       min: 1,
       max: 500,
     ),
+    'phoneEnabled': SettingSpec(
+      key: 'phoneEnabled',
+      label: 'モデルが道具 phone で、adb で接続したスマホを操作できるようにする',
+      kind: SettingKind.flag,
+    ),
+    'phoneAdb': SettingSpec(
+      key: 'phoneAdb',
+      label: 'phone が動かす adb プログラム（PC の PATH 上の名前）',
+      kind: SettingKind.text,
+    ),
     'errorReportMinHours': SettingSpec(
       key: 'errorReportMinHours',
       label: 'エラー報告：同じ問題にコメントする間隔（時間）',

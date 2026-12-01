@@ -240,6 +240,18 @@
       "label": "検索結果の件数"
     },
     {
+      "cli_key": "phone.enabled",
+      "gui_key": "phoneEnabled",
+      "kind": "flag",
+      "label": "スマホを操作する（phone）"
+    },
+    {
+      "cli_key": "phone.adb",
+      "gui_key": "phoneAdb",
+      "kind": "text",
+      "label": "phone が動かす adb プログラム"
+    },
+    {
       "cli_key": "ui.show_thinking",
       "gui_key": null,
       "kind": "choice",

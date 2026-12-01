@@ -19,6 +19,22 @@ void main() {
     return PageBlocks.decode(code.single.code);
   }
 
+  group('a mermaid diagram in a page', () {
+    test('the diagram is laid in a mermaid block and mermaid.js is read from a CDN', () {
+      final page = PageBlocks.pageOfMermaid('flowchart TD\n  a["start"] --> b["end"]');
+      expect(page, contains('<pre class="mermaid"'));
+      expect(page, contains('mermaid@11'));
+      expect(page, contains('mermaid.initialize'));
+    });
+
+    test('the diagram text is escaped, so its arrows and quotes stay text', () {
+      final page = PageBlocks.pageOfMermaid('flowchart TD\n  a["x < y"] --> b');
+      // the diagram is inside the <pre> as escaped text, not as live markup
+      expect(page, contains('a["x &lt; y"]'));
+      expect(page, isNot(contains('a["x < y"]')));
+    });
+  });
+
   group('a page in a reply', () {
     test('each kind comes back as it went in, with its title', () {
       final html = roundTrip(

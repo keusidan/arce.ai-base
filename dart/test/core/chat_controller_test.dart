@@ -186,6 +186,39 @@ void main() {
     expect(chat.state.task, TaskState.userWait);
   });
 
+  test('a reply cut by the token budget goes on by itself, without the user pressing 続行', () async {
+    final engine = ScriptedEngine([
+      ('前半はここで切れる', FinishReason.length),
+      ('と後半で終わる', FinishReason.eog),
+    ]);
+    final chat = ChatController(engine);
+    await chat.send('長い説明をして');
+    expect(chat.state.task, TaskState.completed);
+    expect(chat.state.messages.last.text, '前半はここで切れると後半で終わる');
+    expect(engine.requests, hasLength(2));
+    // the continuation resumed from the cut-off text, without reasoning again
+    expect(engine.requests.last.continuation, isTrue);
+    expect(engine.requests.last.thinking, isFalse);
+  });
+
+  test('a model that is always cut off ends after the bound, and can still be continued by hand', () async {
+    final engine = ScriptedEngine([
+      ('切れる', FinishReason.length),
+      ('また切れる', FinishReason.length),
+      ('もう一度切れる', FinishReason.length),
+    ]);
+    final chat = ChatController(
+      engine,
+      settings: () => const GenerationSettings(retryLimit: 2),
+    );
+    await chat.send('説明して');
+    // it went on twice by itself, then stopped: the third cut is left for the user
+    expect(engine.requests, hasLength(3));
+    expect(chat.state.task, TaskState.completed);
+    expect(chat.state.messages.last.text, '切れるまた切れるもう一度切れる');
+    expect(chat.state.canContinue, isTrue);
+  });
+
   test('a stopped reply can be continued from where it ended', () async {
     final engine = ScriptedEngine([
       ('<think>x</think>前半', FinishReason.cancelled),
@@ -1232,7 +1265,7 @@ void main() {
     );
     await chat.send('いま何時？');
     expect(chat.state.task, TaskState.error);
-    expect(chat.state.error, contains('同じ道具を同じ引数で繰り返し呼んでいます'));
+    expect(chat.state.error, contains('同じ道具を同じ引数で続けて 3 回呼んでいます'));
     expect(engine.requests, hasLength(3));
   });
 
@@ -1265,14 +1298,16 @@ void main() {
     expect(engine.requests, hasLength(zones.length + 1));
   });
 
-  test('同じ呼び出しは、間に別の呼び出しをはさんでも、数えて止める', () async {
+  test('同じ呼び出しは、間に別の呼び出しをはさんで戻ってくると、止まらない（作業の続き）', () async {
+    // Tokyo, Seoul, Tokyo, Seoul, Tokyo: each comes back after other work, so it is progress,
+    // not a loop; the count resets every time.
     final engine = ScriptedEngine([
       (timeCall('Asia/Tokyo'), FinishReason.eog),
       (timeCall('Asia/Seoul'), FinishReason.eog),
       (timeCall('Asia/Tokyo'), FinishReason.eog),
       (timeCall('Asia/Seoul'), FinishReason.eog),
       (timeCall('Asia/Tokyo'), FinishReason.eog),
-      ('ここには来ない', FinishReason.eog),
+      ('時刻を調べました', FinishReason.eog),
     ]);
     final chat = ChatController(
       engine,
@@ -1281,9 +1316,9 @@ void main() {
       ),
     );
     await chat.send('時刻');
-    expect(chat.state.task, TaskState.error);
-    expect(chat.state.error, contains('同じ道具を同じ引数で繰り返し呼んでいます'));
-    expect(engine.requests, hasLength(5));
+    expect(chat.state.task, isNot(TaskState.error), reason: chat.state.error);
+    expect(chat.state.messages.last.text, contains('時刻を調べました'));
+    expect(engine.requests, hasLength(6));
   });
 
   test('上限に達したときは日本語で、どこで増やせるかを言う。0なら上限なし', () async {

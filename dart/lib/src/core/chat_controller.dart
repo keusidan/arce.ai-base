@@ -1253,6 +1253,9 @@ class ChatController {
         ? 'plan '
         : 'モデル';
     var emptyReplies = 0;
+    // how many times this reply went on by itself after running out of tokens (the 続行 the user
+    // would have had to press): bounded, so a model that is always cut off still ends
+    var lengthContinues = 0;
     // tool calls the model wrote that could not be used (a task with no instructions, a plan that
     // loops ...): the model is told why and writes it again, instead of the reply ending in an error
     var unusableCalls = 0;
@@ -1261,9 +1264,10 @@ class ChatController {
     var roundPrefill = prefill;
     var roundThinkingPrefill = thinkingPrefill;
     // A model that keeps asking for the same tool with the same arguments never finishes. The same
-    // call made [toolRepeatLimit] times in this reply, in a row or with others between, is a loop;
-    // a different call (another search word, another tool) is never counted as one.
-    final seenCalls = <String, int>{};
+    // call made [toolRepeatLimit] times in a row is a loop; a different call in between is progress
+    // and resets the count (the same call may come back after other work).
+    var lastToolKey = '';
+    var repeatStreak = 0;
 
     while (true) {
       meter.round(rounds + 1);
@@ -1448,6 +1452,31 @@ class ChatController {
             );
             return;
           }
+          // a reply cut by the token budget is not finished: it goes on by itself, from its own
+          // text, instead of waiting for the user to press 続行. A few times at most, so a model
+          // that is always cut off still ends (and can be continued by hand, as before).
+          if (result.reason == FinishReason.length &&
+              lengthContinues < config.retryLimit) {
+            lengthContinues++;
+            // resume from this round's own text (the turn just added), like continueReply does:
+            // the earlier rounds are already in the history, so only the cut-off round is prefilled
+            _history.removeLast();
+            roundPrefill = result.answer;
+            roundThinkingPrefill = '';
+            activities.add(const ToolActivity(
+              'Continue',
+              '出力の上限で切れたので、続きを書いています',
+            ));
+            _replace(
+              id,
+              (m) => m.copyWith(
+                text: earlierText,
+                activities: List.of(activities),
+              ),
+            );
+            _store(snapshot(), generating: true);
+            continue;
+          }
           _replace(
             id,
             (m) => m.copyWith(
@@ -1525,11 +1554,15 @@ class ChatController {
           _finishWith(TaskState.userWait);
           return;
         default:
+          // A loop is the same call run again and again with nothing between: the model is stuck
+          // on one step. A call that comes back after other work (a file read again after an edit,
+          // the same search with a new word) is progress, not a loop, so it resets the count.
           final key = _toolKey(call);
-          final times = (seenCalls[key] ?? 0) + 1;
-          seenCalls[key] = times;
+          final times = key == lastToolKey ? repeatStreak + 1 : 1;
+          lastToolKey = key;
+          repeatStreak = times;
           if (times >= config.toolRepeatLimit) {
-            _fail(id, '同じ道具を同じ引数で繰り返し呼んでいます（$key）');
+            _fail(id, '同じ道具を同じ引数で続けて $times 回呼んでいます（$key）');
             return;
           }
           rounds++;

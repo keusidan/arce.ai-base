@@ -18,6 +18,7 @@ import 'http_request_tool.dart';
 import 'mcp_client.dart';
 import 'mcp_server.dart';
 import 'placeholder_commands.dart';
+import 'phone_tool.dart';
 import 'show_tool.dart';
 
 /// One configured server together with the client that talks to it.
@@ -128,6 +129,7 @@ class McpTools {
     this.httpRequest = const HttpRequestSettings(),
     this.httpClient,
     this.show = const ShowSettings(),
+    this.phone = const PhoneSettings(),
     this.workspaceDirectory,
     this.showProbe,
     DesktopShell? desktopShell,
@@ -159,6 +161,12 @@ class McpTools {
   final ShowSettings show;
   final Directory? workspaceDirectory;
   final Future<bool> Function(int port)? showProbe;
+
+  /// What `phone` reads from the settings (off by default).
+  final PhoneSettings phone;
+
+  PhoneTool get _phone =>
+      PhoneTool(settings: phone, workspace: workspaceDirectory);
 
   ShowTool get _show =>
       ShowTool(settings: show, workspace: workspaceDirectory, probe: showProbe);
@@ -267,6 +275,9 @@ class McpTools {
     if (name == Protocol.httpRequestName) return _http.needsApproval(arguments);
     // show only puts a card in the reply: the page opens when the user presses its button
     if (name == Protocol.showName) return false;
+    // phone reaches a phone the user connected; the user turned the tool on, so every action
+    // is shown for approval (a shell command on the phone can do anything the phone can)
+    if (name == Protocol.phoneName) return phone.enabled;
     final parsed = parseName(name);
     if (parsed == null) return false;
     final server = _serverById(parsed.$1);
@@ -432,6 +443,7 @@ class McpTools {
         _shellSessionFor(shell, _usableSecrets),
       ...[?_http.definition()],
       ...[?_show.definition()],
+      ...[?_phone.definition()],
       Protocol.ciStatus,
     ];
     final reachable = <(McpServerClient, List<McpTool>)>[];
@@ -530,6 +542,7 @@ class McpTools {
       return _runSession(call.arguments);
     if (call.name == Protocol.httpRequestName) return _http.run(call.arguments);
     if (call.name == Protocol.showName) return _show.run(call.arguments);
+    if (call.name == Protocol.phoneName) return _phone.run(call.arguments);
     if (call.name == Protocol.mcpFindName) return _find(call.arguments);
     if (call.name == Protocol.mcpDescribeName)
       return _describeTool(call.arguments);

@@ -621,11 +621,55 @@ abstract final class Protocol {
     ),
   );
 
+  /// Operate a phone connected to the user's PC through adb (USB, or over Wi-Fi as `IP:5555`):
+  /// list the devices, see the screen, tap, type, press a key, or run a shell command on the phone.
+  /// [device] names one of the devices `adb devices` lists (omit it when only one is connected).
+  /// The app runs the matching `adb` command on the PC; the model never sees the phone's data except
+  /// what these actions return.
+  static const phoneName = 'phone';
+
+  static const phoneActions = [
+    'devices',
+    'screencap',
+    'tap',
+    'input',
+    'key',
+    'shell',
+  ];
+
+  static final phone = ToolDefinition(
+    name: phoneName,
+    description:
+        'Operate a phone that is connected to the user\'s PC through adb (by USB, or over Wi-Fi as '
+        'IP:5555). device names one of the devices `adb devices` lists (omit it when only one is '
+        'connected; use action "devices" to see them). actions: "devices" lists the connected phones; '
+        '"screencap" returns a screenshot as a PNG file path the user can open; "tap" taps at x,y '
+        '(screen pixels, top-left origin); "input" types text; "key" presses a key by its adb keycode '
+        '(82=Enter, 26=Power, 24=VolumeUp, 25=VolumeDown, 3=Home, 4=Back, 187=Menu, 224=Search, '
+        '217=Notification); "shell" runs one shell command on the phone and returns its output. '
+        'The app runs the matching adb command on the PC with the user\'s own rights; nothing is '
+        'sent to the phone except exactly this action. A screenshot is written to the app workspace '
+        'and returned as a path (show it with the show tool).',
+    parameters: _objectSchema(
+      required: ['action'],
+      properties: {
+        'action': {'type': 'string', 'enum': phoneActions},
+        'device': {'type': 'string'},
+        'x': {'type': 'integer'},
+        'y': {'type': 'integer'},
+        'text': {'type': 'string'},
+        'keycode': {'type': 'integer'},
+        'command': {'type': 'string'},
+      },
+    ),
+  );
+
   /// The tools that parse as an [McpCall]: the MCP servers' own, and the app's own two above.
   static bool isMcpLike(String name) =>
       name.startsWith('mcp_') ||
       name == runCommandName ||
       name == ciStatusName ||
+      name == phoneName ||
       name == shellSessionName ||
       name == httpRequestName ||
       name == showName;
@@ -1030,6 +1074,7 @@ abstract final class ToolCallParser {
         return _parseDelegate(args);
       }
       if (name == Protocol.ciStatusName) return _parseCiStatus(args);
+      if (name == Protocol.phoneName) return _parsePhone(args);
       // a tool of an MCP server, or the app's own run_command: the engine's schema already limited
       // it to the tools this turn allows
       if (Protocol.isMcpLike(name)) {
@@ -1280,6 +1325,33 @@ abstract final class ToolCallParser {
 
   /// A repository is `owner/name` (or none, for the app's own), the branch and the run are as they
   /// came: reading the runs is all this does.
+  /// The phone tool: one adb action against one of the connected devices.
+  static ParseResult _parsePhone(Map<dynamic, dynamic> args) {
+    final action = _requiredText(args, 'action');
+    if (action == null || !Protocol.phoneActions.contains(action)) {
+      return const ParseInvalid(
+        'action must be one of devices, screencap, tap, input, key, shell',
+      );
+    }
+    final device = _requiredText(args, 'device');
+    final x = args['x'];
+    final y = args['y'];
+    final keycode = args['keycode'];
+    if (x != null && x is! num) throw _WrongType('x');
+    if (y != null && y is! num) throw _WrongType('y');
+    if (keycode != null && keycode is! num) throw _WrongType('keycode');
+    final text = _requiredText(args, 'text');
+    final command = _requiredText(args, 'command');
+    final arguments = <String, Object?>{'action': action};
+    if (device != null) arguments['device'] = device;
+    if (x is num) arguments['x'] = x.toInt();
+    if (y is num) arguments['y'] = y.toInt();
+    if (keycode is num) arguments['keycode'] = keycode.toInt();
+    if (text != null) arguments['text'] = text;
+    if (command != null) arguments['command'] = command;
+    return ParseOk(McpCall(Protocol.phoneName, arguments));
+  }
+
   static ParseResult _parseCiStatus(Map<dynamic, dynamic> args) {
     final repository = _requiredText(args, 'repository');
     if (repository != null &&
