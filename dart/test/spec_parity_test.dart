@@ -610,4 +610,25 @@ void main() {
       expect(sendsSecretsInTheClear(url), expected, reason: 'cleartext($url)');
     }
   });
+
+  test('tool_calls_vectors_parity', () {
+    final spec =
+        _readSpec(['vectors', 'tool_calls.json']) as Map<String, Object?>;
+    for (final c in (spec['cases']! as List).cast<Map<String, Object?>>()) {
+      final name = c['name']! as String;
+      final input = c['input']! as String;
+      final n = (c['n']! as num).toInt();
+      final actual = parseTextToolCall(input, n);
+      final expected = c['expected'];
+      if (expected == null) {
+        expect(actual, isNull, reason: 'tool_calls $name: expected null');
+      } else {
+        final exp = expected as Map<String, Object?>;
+        expect(actual, isNotNull, reason: 'tool_calls $name: expected Some');
+        expect(actual!['id'], exp['id'], reason: 'tool_calls $name id');
+        expect(actual['name'], exp['name'], reason: 'tool_calls $name name');
+        expect(actual['arguments'], exp['arguments'], reason: 'tool_calls $name arguments');
+      }
+    }
+  });
 }

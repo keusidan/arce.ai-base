@@ -27,6 +27,12 @@ void main() {
       expect(page, contains('mermaid.initialize'));
     });
 
+    test('mermaid is initialized with securityLevel strict', () {
+      final page = PageBlocks.pageOfMermaid('flowchart TD\n  a --> b');
+      expect(page, contains('securityLevel:"strict"'));
+      expect(page, isNot(contains('securityLevel:"loose"')));
+    });
+
     test('the diagram text is escaped, so its arrows and quotes stay text', () {
       final page = PageBlocks.pageOfMermaid('flowchart TD\n  a["x < y"] --> b');
       // the diagram is inside the <pre> as escaped text, not as live markup

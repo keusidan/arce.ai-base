@@ -522,3 +522,70 @@ fn safe_url_vectors_parity() {
         assert_eq!(provider::sends_secrets_in_the_clear(url_str), expected, "cleartext({url_str:?})");
     }
 }
+
+#[test]
+fn tool_calls_vectors_parity() {
+    let v = read_spec("vectors/tool_calls.json");
+    for c in v["cases"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let input = c["input"].as_str().unwrap();
+        let n = c["n"].as_u64().unwrap() as usize;
+        let actual = arce_base::llm::parse_text_call(input, n);
+        let expected = &c["expected"];
+        if expected.is_null() {
+            assert!(actual.is_none(), "tool_calls {name}: expected null");
+        } else {
+            let actual = actual.unwrap_or_else(|| panic!("tool_calls {name}: expected Some"));
+            assert_eq!(actual.id, expected["id"].as_str().unwrap(), "tool_calls {name} id");
+            assert_eq!(actual.name, expected["name"].as_str().unwrap(), "tool_calls {name} name");
+            assert_eq!(actual.arguments, expected["arguments"].as_str().unwrap(), "tool_calls {name} arguments");
+        }
+    }
+}
+
+fn hex_to_rgb(hex: &str) -> (f64, f64, f64) {
+    let hex = hex.trim_start_matches('#');
+    let r = u8::from_str_radix(&hex[0..2], 16).unwrap() as f64 / 255.0;
+    let g = u8::from_str_radix(&hex[2..4], 16).unwrap() as f64 / 255.0;
+    let b = u8::from_str_radix(&hex[4..6], 16).unwrap() as f64 / 255.0;
+    (r, g, b)
+}
+
+fn to_linear(c: f64) -> f64 {
+    if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+fn luminance(hex: &str) -> f64 {
+    let (r, g, b) = hex_to_rgb(hex);
+    0.2126 * to_linear(r) + 0.7152 * to_linear(g) + 0.0722 * to_linear(b)
+}
+
+fn contrast_ratio(a: &str, b: &str) -> f64 {
+    let (l1, l2) = (luminance(a), luminance(b));
+    let (hi, lo) = if l1 > l2 { (l1, l2) } else { (l2, l1) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+#[test]
+fn tokens_contrast_wcag_aa() {
+    let v = read_spec("tokens.json");
+    for mode in ["light", "dark"] {
+        let palette = v[mode].as_object().unwrap();
+        let bg = palette["bg"].as_str().unwrap();
+        let surface = palette["surface"].as_str().unwrap();
+        for name in ["muted", "faint"] {
+            let color = palette[name].as_str().unwrap();
+            let c_bg = contrast_ratio(color, bg);
+            let c_surface = contrast_ratio(color, surface);
+            assert!(
+                c_bg >= 4.5,
+                "{mode}.{name} ({color}) vs bg ({bg}) contrast {c_bg:.2} < 4.5"
+            );
+            assert!(
+                c_surface >= 4.5,
+                "{mode}.{name} ({color}) vs surface ({surface}) contrast {c_surface:.2} < 4.5"
+            );
+        }
+    }
+}
+

@@ -741,6 +741,29 @@ List<String> splitObjects(String text) {
   return found;
 }
 
+/// Low-level parse of one tool call JSON body.
+/// Returns a map with `id`, `name`, `arguments` (String) or null on invalid.
+Map<String, Object?>? parseTextToolCall(String jsonText, int n) {
+  try {
+    final raw = jsonDecode(jsonText.trim());
+    if (raw is! Map) return null;
+    final name = raw['name'];
+    if (name is! String) return null;
+    final argsValue = raw['arguments'] ?? raw['parameters'];
+    final String arguments;
+    if (argsValue is String) {
+      arguments = argsValue;
+    } else if (argsValue != null) {
+      arguments = jsonEncode(argsValue);
+    } else {
+      arguments = '{}';
+    }
+    return {'id': 'call_t$n', 'name': name, 'arguments': arguments};
+  } catch (_) {
+    return null;
+  }
+}
+
 class _PartialCall {
   int wireIndex = 0;
   Map<String, Object?>? extraContent;

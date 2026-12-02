@@ -174,7 +174,7 @@ abstract final class PageBlocks {
         '<pre class="mermaid" style="width:100%;text-align:center">'
         '$escaped</pre>'
         '<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>'
-        '<script>mermaid.initialize({startOnLoad:true,securityLevel:"loose"});</script>'
+        '<script>mermaid.initialize({startOnLoad:true,securityLevel:"strict"});</script>'
         '</body>';
   }
 }
