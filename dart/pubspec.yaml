@@ -1,6 +1,6 @@
 name: arce_ai_base
 description: Pure Dart shared foundational core for ARCE.AI.
-version: 0.2.0
+version: 0.2.1
 publish_to: none
 
 environment:
