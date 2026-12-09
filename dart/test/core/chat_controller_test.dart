@@ -201,22 +201,42 @@ void main() {
     expect(engine.requests.last.thinking, isFalse);
   });
 
-  test('a model that is always cut off ends after the bound, and can still be continued by hand', () async {
+  test('a reply cut by the token budget goes on by itself with no bound: retryLimit does not stop it', () async {
     final engine = ScriptedEngine([
-      ('切れる', FinishReason.length),
-      ('また切れる', FinishReason.length),
-      ('もう一度切れる', FinishReason.length),
+      for (var i = 0; i < 6; i++) ('$i', FinishReason.length),
+      ('終わり', FinishReason.eog),
     ]);
     final chat = ChatController(
       engine,
-      settings: () => const GenerationSettings(retryLimit: 2),
+      settings: () => const GenerationSettings(retryLimit: 0),
     );
     await chat.send('説明して');
-    // it went on twice by itself, then stopped: the third cut is left for the user
-    expect(engine.requests, hasLength(3));
+    expect(engine.requests, hasLength(7));
     expect(chat.state.task, TaskState.completed);
-    expect(chat.state.messages.last.text, '切れるまた切れるもう一度切れる');
-    expect(chat.state.canContinue, isTrue);
+    expect(chat.state.messages.last.text, '012345終わり');
+    expect(chat.state.canContinue, isFalse);
+  });
+
+  test('only a reply the user stopped or that failed can be continued by hand, never one cut by the token budget', () {
+    ChatState withLast(FinishReason finish) {
+      final chat = ChatController(ScriptedEngine(const []))
+        ..restore(
+          ConversationSnapshot(
+            messages: [
+              const UiMessage(id: 1, role: Role.user, text: '説明して'),
+              UiMessage(id: 2, role: Role.assistant, text: '途中', finish: finish),
+            ],
+            history: const [],
+            nextId: 3,
+          ),
+        );
+      return chat.state;
+    }
+
+    expect(withLast(FinishReason.cancelled).canContinue, isTrue);
+    expect(withLast(FinishReason.error).canContinue, isTrue);
+    expect(withLast(FinishReason.length).canContinue, isFalse);
+    expect(withLast(FinishReason.eog).canContinue, isFalse);
   });
 
   test('a round after a tool that is cut off before writing any text ends with the reason instead of going on', () async {
