@@ -577,15 +577,8 @@ fn tokens_contrast_wcag_aa() {
             let color = palette[name].as_str().unwrap();
             let c_bg = contrast_ratio(color, bg);
             let c_surface = contrast_ratio(color, surface);
-            assert!(
-                c_bg >= 4.5,
-                "{mode}.{name} ({color}) vs bg ({bg}) contrast {c_bg:.2} < 4.5"
-            );
-            assert!(
-                c_surface >= 4.5,
-                "{mode}.{name} ({color}) vs surface ({surface}) contrast {c_surface:.2} < 4.5"
-            );
+            assert!(c_bg >= 4.5, "{mode}.{name} ({color}) vs bg ({bg}) contrast {c_bg:.2} < 4.5");
+            assert!(c_surface >= 4.5, "{mode}.{name} ({color}) vs surface ({surface}) contrast {c_surface:.2} < 4.5");
         }
     }
 }
-
