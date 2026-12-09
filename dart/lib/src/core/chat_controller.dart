@@ -211,14 +211,15 @@ class ChatState {
       ? messages.last.tool
       : null;
 
-  /// The last reply stopped due to error/cancel and can be continued (recovery).
-  /// Length truncation is now auto-continued by the controller.
+  /// The last reply stopped before it was finished and can be continued (spec: 続行): stopped,
+  /// failed, or still cut by the token budget after going on by itself [retryLimit] times.
   bool get canContinue {
     if (isGenerating || messages.isEmpty) return false;
     final last = messages.last;
     return last.role == Role.assistant &&
         last.question == null &&
-        (last.finish == FinishReason.cancelled ||
+        (last.finish == FinishReason.length ||
+            last.finish == FinishReason.cancelled ||
             last.finish == FinishReason.error);
   }
 
@@ -1452,10 +1453,14 @@ class ChatController {
             );
             return;
           }
-          // Auto-continue when the model is cut off by the token budget.
-          // Guard against zero-progress loops.
-          if (result.reason == FinishReason.length && shown.trim().isNotEmpty) {
-            // Zero-progress guard: if the model produced nothing new, fail cleanly.
+          // a reply cut by the token budget is not finished: it goes on by itself, from its own
+          // text, instead of waiting for the user to press 続行. [retryLimit] times at most, so a
+          // model that is always cut off still ends (and can be continued by hand, as before).
+          if (result.reason == FinishReason.length &&
+              shown.trim().isNotEmpty &&
+              lengthContinues < config.retryLimit) {
+            // a round cut off before it wrote anything new makes no progress: going on would only
+            // repeat it, so the reply ends with the reason instead
             if (result.answer.trim().isEmpty) {
               _fail(
                 id,
@@ -1464,19 +1469,6 @@ class ChatController {
               return;
             }
             lengthContinues++;
-            // Safety cap to avoid pathological infinite loops
-            if (lengthContinues > 50) {
-              _replace(
-                id,
-                (m) => m.copyWith(
-                  text: shown,
-                  finish: FinishReason.length,
-                  activities: List.of(activities),
-                ),
-              );
-              _finishWith(TaskState.completed);
-              return;
-            }
             // resume from this round's own text (the turn just added), like continueReply does:
             // the earlier rounds are already in the history, so only the cut-off round is prefilled
             _history.removeLast();

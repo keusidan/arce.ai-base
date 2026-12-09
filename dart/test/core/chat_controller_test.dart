@@ -219,6 +219,24 @@ void main() {
     expect(chat.state.canContinue, isTrue);
   });
 
+  test('a round after a tool that is cut off before writing any text ends with the reason instead of going on', () async {
+    final engine = ScriptedEngine([
+      ('まず調べます<tool_call>\n{"name":"get_time","arguments":{}}\n</tool_call>', FinishReason.eog),
+      ('', FinishReason.length),
+      ('使われない', FinishReason.eog),
+    ]);
+    final chat = ChatController(
+      engine,
+      toolRuntime: _Runtime((_) => const ToolOutcome('12:00', ToolActivity('Time', '12:00'))),
+      settings: () => const GenerationSettings(retryLimit: 5),
+    );
+    await chat.send('いま何時');
+    // nothing new was written, so going on would only repeat the cut: it stops, and says why
+    expect(engine.requests, hasLength(2));
+    expect(chat.state.task, TaskState.error);
+    expect(chat.state.error, contains('新しい内容を生成できませんでした'));
+  });
+
   test('a stopped reply can be continued from where it ended', () async {
     final engine = ScriptedEngine([
       ('<think>x</think>前半', FinishReason.cancelled),
