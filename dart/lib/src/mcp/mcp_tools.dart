@@ -103,7 +103,8 @@ class ShellSettings {
 /// call goes out and routed to that server only.
 ///
 /// `tools/list` is cached per server for the life of the [cache] map, so a chat turn does not ask
-/// every server again. A server that fails is left out for this turn and tried again next time.
+/// every server again. The servers are asked at the same time. A server that fails is left out, and
+/// asked again once [McpTools.retryAfter] has passed.
 ///
 /// The app's own tools (`run_command`, `ci_status`) are offered from here too, because this is
 /// where the chat already looks for calls it cannot run itself: `ToolCallParser` turns every tool
@@ -113,6 +114,9 @@ class McpTools {
   McpTools(
     this._servers, {
     Map<String, List<McpTool>>? cache,
+    Map<String, DateTime>? failedAt,
+    this.retryAfter = Duration.zero,
+    DateTime Function()? now,
     this.ciToken = '',
     this.ciOwner = '',
     this.ciRepo = '',
@@ -134,6 +138,8 @@ class McpTools {
     this.showProbe,
     DesktopShell? desktopShell,
   }) : _cache = cache ?? {},
+       _failedAt = failedAt ?? {},
+       _now = now ?? DateTime.now,
        _environment = environment ?? shellEnvironment,
        _desktop = desktopShell,
        _shellSupported =
@@ -186,6 +192,15 @@ class McpTools {
 
   final List<McpServerClient> _servers;
   final Map<String, List<McpTool>> _cache;
+
+  /// When each server last failed to list its tools, kept like [_cache] across turns: a server that
+  /// is down is not asked again until [retryAfter] has passed, so it does not hold up every turn
+  /// and every count of tokens with its timeout.
+  final Map<String, DateTime> _failedAt;
+
+  /// How long a server that could not be reached is left out (zero: it is tried on every use).
+  final Duration retryAfter;
+  final DateTime Function() _now;
 
   /// The token `ci_status` reads GitHub Actions with: the one typed for the GitHub server, which is
   /// read only here. Empty means the public API, which answers for a public repository.
@@ -409,16 +424,26 @@ class McpTools {
     final key = _cacheKey(server.config);
     final cached = _cache[key];
     if (cached != null) return cached;
+    final failed = _failedAt[key];
+    if (failed != null && _now().difference(failed) < retryAfter) return null;
     try {
       final tools = await server.client.listTools();
       _cache[key] = tools;
+      _failedAt.remove(key);
       return tools;
     } on Object {
-      // an unreachable server yields no tools; the chat still works this turn
+      // an unreachable server yields no tools; the chat still works, and the server is asked again
+      // once [retryAfter] has passed
       _cache.remove(key);
+      _failedAt[key] = _now();
       return null;
     }
   }
+
+  /// The tools of each of [servers], in their order, asked all at once: a slow server does not
+  /// make the others wait.
+  Future<List<List<McpTool>?>> _toolsOfAll(List<McpServerClient> servers) =>
+      Future.wait([for (final server in servers) _toolsOf(server)]);
 
   /// The tools of all reachable servers in the app's own form. When they are too big to send each
   /// time (see [onDemand]), the three tools that look them up and call them stand in for them.
@@ -446,11 +471,11 @@ class McpTools {
       ...[?_phone.definition()],
       Protocol.ciStatus,
     ];
-    final reachable = <(McpServerClient, List<McpTool>)>[];
-    for (final server in _servers) {
-      final tools = await _toolsOf(server);
-      if (tools != null) reachable.add((server, tools));
-    }
+    final lists = await _toolsOfAll(_servers);
+    final reachable = <(McpServerClient, List<McpTool>)>[
+      for (var i = 0; i < _servers.length; i++)
+        if (lists[i] case final tools?) (_servers[i], tools),
+    ];
     final total = TokenBudget.estimate(
       _definitionText([for (final (_, tools) in reachable) ...tools]),
     );
@@ -515,7 +540,9 @@ class McpTools {
   Future<String> describe(String id) async {
     final server = _serverById(id);
     if (server == null) return 'サーバーが設定されていません';
+    // the settings screen asks now: what was kept, and when it last failed, are not used
     _cache.remove(_cacheKey(server.config));
+    _failedAt.remove(_cacheKey(server.config));
     final tools = await _toolsOf(server);
     if (tools == null) return '接続できません';
     if (tools.isEmpty) return 'ツールが1つも公開されていません';
@@ -601,9 +628,14 @@ class McpTools {
     final lines = <String>[];
     var total = 0;
     final unreachable = <String>[];
-    for (final server in _servers) {
-      if (only.isNotEmpty && server.config.id != only) continue;
-      final tools = await _toolsOf(server);
+    final asked = [
+      for (final server in _servers)
+        if (only.isEmpty || server.config.id == only) server,
+    ];
+    final lists = await _toolsOfAll(asked);
+    for (var i = 0; i < asked.length; i++) {
+      final server = asked[i];
+      final tools = lists[i];
       if (tools == null) {
         unreachable.add(server.config.name);
         continue;

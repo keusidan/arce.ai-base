@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -39,7 +40,7 @@ McpTool _tool(String name, String description) => McpTool(
   },
 );
 
-McpServerClient _server(String id, _FakeClient client, {String? name}) =>
+McpServerClient _server(String id, McpClient client, {String? name}) =>
     McpServerClient(
       McpServerConfig(
         id: id,
@@ -48,6 +49,24 @@ McpServerClient _server(String id, _FakeClient client, {String? name}) =>
       ),
       client,
     );
+
+/// A server whose `tools/list` the test answers by hand, and that counts how often it was asked.
+class _ScriptedClient extends McpClient {
+  _ScriptedClient() : super(url: 'https://scripted.example/mcp');
+
+  final waiting = <Completer<List<McpTool>>>[];
+  var asked = 0;
+  var fail = false;
+
+  @override
+  Future<List<McpTool>> listTools() {
+    asked++;
+    if (fail) return Future.error(const SocketException('unreachable'));
+    final answer = Completer<List<McpTool>>();
+    waiting.add(answer);
+    return answer.future;
+  }
+}
 
 void main() {
   test('道具名はサーバー id と道具名に分けられる', () {
@@ -704,5 +723,102 @@ void main() {
       expect(out.activity.failed, isTrue);
       expect(bridge.sessionStarts, isEmpty);
     });
+  });
+  group('servers that are slow or down', () {
+    test('every server is asked at the same time, and the tools keep the order of the servers', () async {
+      final first = _ScriptedClient();
+      final second = _ScriptedClient();
+      final tools = McpTools([_server('one', first), _server('two', second)]);
+      final pending = tools.definitions();
+      await Future<void>.delayed(Duration.zero);
+      // both are asked before either has answered
+      expect(first.asked, 1);
+      expect(second.asked, 1);
+      second.waiting.single.complete([_tool('b', 'B')]);
+      first.waiting.single.complete([_tool('a', 'A')]);
+      final names = [for (final d in await pending) d.name]
+          .where((n) => n.startsWith('mcp_'))
+          .toList();
+      expect(names, ['mcp_one__a', 'mcp_two__b']);
+    });
+
+    test('mcp_find asks the servers at the same time too, and names the ones it cannot reach', () async {
+      final up = _ScriptedClient();
+      final down = _ScriptedClient()..fail = true;
+      final tools = McpTools([
+        _server('up', up),
+        _server('down', down, name: 'Down'),
+      ]);
+      final pending = tools.run(const McpCall(Protocol.mcpFindName, {}));
+      await Future<void>.delayed(Duration.zero);
+      expect(up.asked, 1);
+      expect(down.asked, 1);
+      up.waiting.single.complete([_tool('a', 'A')]);
+      final out = await pending;
+      expect(out.response, contains('mcp_up__a'));
+      expect(out.response, contains('Not reachable: Down'));
+    });
+
+    test('a server that failed is left out until the wait has passed, then asked again', () async {
+      var now = DateTime(2026, 12, 9, 18);
+      final down = _ScriptedClient()..fail = true;
+      final failedAt = <String, DateTime>{};
+      McpTools make() => McpTools(
+        [_server('down', down)],
+        failedAt: failedAt,
+        retryAfter: const Duration(seconds: 60),
+        now: () => now,
+      );
+      await make().definitions();
+      expect(down.asked, 1);
+      now = now.add(const Duration(seconds: 59));
+      await make().definitions();
+      expect(
+        down.asked,
+        1,
+        reason: 'not asked again before the wait has passed',
+      );
+      now = now.add(const Duration(seconds: 1));
+      down.fail = false;
+      final pending = make().definitions();
+      await Future<void>.delayed(Duration.zero);
+      expect(down.asked, 2);
+      down.waiting.single.complete([_tool('back', 'Back again')]);
+      expect([
+        for (final d in await pending) d.name,
+      ], contains('mcp_down__back'));
+      expect(failedAt, isEmpty, reason: 'an answer forgets the failure');
+    });
+
+    test(
+      'a wait of zero asks a failed server on every use, as before',
+      () async {
+        final down = _ScriptedClient()..fail = true;
+        final failedAt = <String, DateTime>{};
+        await McpTools([
+          _server('down', down),
+        ], failedAt: failedAt).definitions();
+        await McpTools([
+          _server('down', down),
+        ], failedAt: failedAt).definitions();
+        expect(down.asked, 2);
+      },
+    );
+
+    test(
+      'the check of the settings screen always asks, even during the wait',
+      () async {
+        final down = _ScriptedClient()..fail = true;
+        final failedAt = <String, DateTime>{};
+        McpTools make() => McpTools(
+          [_server('down', down)],
+          failedAt: failedAt,
+          retryAfter: const Duration(hours: 1),
+        );
+        await make().definitions();
+        expect(await make().describe('down'), '接続できません');
+        expect(down.asked, 2);
+      },
+    );
   });
 }

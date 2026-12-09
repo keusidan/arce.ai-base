@@ -434,6 +434,13 @@ abstract final class AgentSettings {
       min: 5,
       max: 600,
     ),
+    'mcpRetrySeconds': SettingSpec(
+      key: 'mcpRetrySeconds',
+      label: 'つながらなかったMCPサーバーを次に試すまでの時間（秒、0 は毎回試す）',
+      kind: SettingKind.whole,
+      min: 0,
+      max: 3600,
+    ),
     'mcpResultMaxChars': SettingSpec(
       key: 'mcpResultMaxChars',
       label: 'MCP の道具の結果を、モデルに渡す文字数の上限',
